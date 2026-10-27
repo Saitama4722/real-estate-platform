@@ -182,7 +182,7 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
 - **Disk hygiene (2026-10-18), `deploy/README.md` §8.** A weekly cron
   `/etc/cron.d/centreal-docker-hygiene` (Sunday 02:00 UTC = 05:00 Moscow;
   the server clock is UTC) runs `/usr/local/sbin/centreal-docker-hygiene.sh`:
-  dangling images plus build cache older than 7 days, logged to
+  dangling images plus build cache older than 3 days (72h; 168h until 2026-10-27), logged to
   `/var/log/centreal-docker-hygiene.log` (the last 200 lines). Container logs
   are capped in `docker-compose.prod.yml` (`x-logging`: json-file, 10m × 3,
   every service). journald is capped at `SystemMaxUse=200M`. `[measured]` the

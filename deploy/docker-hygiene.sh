@@ -4,7 +4,8 @@
 #
 # Removes ONLY things nothing uses:
 #   - dangling images (old build layers no tag points to);
-#   - build cache older than 7 days (the last week is kept so rebuilds stay fast).
+#   - build cache older than 3 days (recent cache is kept so rebuilds stay fast;
+#     7 days could not keep up with ~10 rebuilds a week, 2026-10-27).
 #
 # ⛔ It never touches volumes: no `system prune`, no `volume prune`, no `-a`.
 # The database (centreal_pgdata) and media (centreal_media) live in volumes.
@@ -15,7 +16,7 @@ LOG=/var/log/centreal-docker-hygiene.log
   echo "=== $(date -u '+%Y-%m-%dT%H:%M:%SZ') ==="
   echo "before: $(df -h / | awk 'NR==2 {print $3 " used, " $4 " free"}')"
   docker image prune -f 2>&1 | tail -1
-  docker builder prune -f --filter until=168h 2>&1 | tail -1
+  docker builder prune -f --filter until=72h 2>&1 | tail -1
   echo "after:  $(df -h / | awk 'NR==2 {print $3 " used, " $4 " free"}')"
 } >>"$LOG" 2>&1
 
