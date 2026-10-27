@@ -64,6 +64,29 @@
 		file_server
 	}
 
+	# --- Map tiles (2026-10-27) ------------------------------------------------------
+	# Same-origin OpenStreetMap tiles: some Russian networks cannot reach
+	# tile.openstreetmap.org, so the `tiles` nginx (deploy/tiles/) fetches and
+	# caches them. Only GET/HEAD of /tiles/<z 0-19>/<x>/<y>.png goes through;
+	# anything else under /tiles/ is a 404 here (no open proxy). Cookies and
+	# Authorization are stripped; X-Forwarded-For is set by Caddy itself from
+	# the real client address and keys nginx's per-IP rate limit.
+	handle /tiles/* {
+		@tile {
+			method GET HEAD
+			path_regexp ^/tiles/(1?[0-9])/([0-9]{1,6})/([0-9]{1,6})\.png$
+		}
+		handle @tile {
+			reverse_proxy tiles:8080 {
+				header_up -Cookie
+				header_up -Authorization
+			}
+		}
+		handle {
+			respond 404
+		}
+	}
+
 	# --- Everything else → Next.js -----------------------------------------------
 	handle {
 		reverse_proxy frontend:3000

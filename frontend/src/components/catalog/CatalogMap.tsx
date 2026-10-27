@@ -13,6 +13,7 @@ import { hasCatalogItemMapCoords } from "@/lib/mapCoordinates";
 import {
   OSM_MAX_ZOOM,
   OSM_TILE_ATTRIBUTION,
+  OSM_TILE_EVENT_HANDLERS,
   OSM_TILE_URL,
 } from "@/components/address/addressMapConstants";
 import { FitToMarkers, serviceAreaBounds } from "@/components/map/FitToMarkers";
@@ -74,6 +75,7 @@ export function CatalogMap({ properties }: CatalogMapProps) {
           attribution={OSM_TILE_ATTRIBUTION}
           url={OSM_TILE_URL}
           maxZoom={OSM_MAX_ZOOM}
+          eventHandlers={OSM_TILE_EVENT_HANDLERS}
         />
         <FitToMarkers points={points} />
         <MapUnmountGuard />

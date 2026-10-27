@@ -11,6 +11,7 @@ import { MapUnmountGuard } from "@/components/map/MapUnmountGuard";
 import {
   OSM_MAX_ZOOM,
   OSM_TILE_ATTRIBUTION,
+  OSM_TILE_EVENT_HANDLERS,
   OSM_TILE_URL,
 } from "@/components/address/addressMapConstants";
 
@@ -77,6 +78,7 @@ export function PropertyMap({
             attribution={OSM_TILE_ATTRIBUTION}
             url={OSM_TILE_URL}
             maxZoom={OSM_MAX_ZOOM}
+            eventHandlers={OSM_TILE_EVENT_HANDLERS}
           />
           <Marker position={[latitude, longitude]} icon={markerIcon} />
         </MapContainer>

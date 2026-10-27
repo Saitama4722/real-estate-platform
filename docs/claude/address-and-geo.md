@@ -592,7 +592,21 @@ are no listings"; the owner had to zoom out by hand to discover their own object
 **RULE: every `<TileLayer>` uses `OSM_TILE_URL` / `OSM_TILE_ATTRIBUTION` /
 `OSM_MAX_ZOOM` from `components/address/addressMapConstants.ts`. Do not type a tile
 URL into a component.** All four call sites import them. No `{s}` subdomain — OSM
-deprecated a/b/c.
+deprecated a/b/c. **Every `<TileLayer>` also passes `eventHandlers={OSM_TILE_EVENT_HANDLERS}`.**
+
+**⭐ Tiles are same-origin since 2026-10-27: `OSM_TILE_URL = "/tiles/{z}/{x}/{y}.png"`.**
+From some Russian networks `tile.openstreetmap.org` does not open at all (TLS reset)
+and visitors without a VPN saw a grey map under visible markers; the VPS reaches OSM
+fine `[measured: curl from the server, 200 in ~0.3 s]`. Caddy (`handle /tiles/*`)
+forwards only GET/HEAD of `/tiles/<z 0-19>/<x>/<y>.png` to the `tiles` nginx
+(`deploy/tiles/default.conf.template`), which caches 200s for 7 days in a 1 GB-capped
+volume, rate-limits per IP and sends OSM only our UA/Referer. Details, cache clearing:
+`deploy/README.md` §12. `OSM_TILE_EVENT_HANDLERS` retries a failed tile ONCE straight
+from `OSM_DIRECT_TILE_URL` (one-shot data attribute, no loop). ⚠ The proxy rejects
+z > 19, so `OSM_MAX_ZOOM` must stay ≤ 19. ⚠ Locally there is no `/tiles` route
+(no Caddy in dev) — maps in `next dev` show only the fallback's direct OSM tiles.
+The attribution is «© OpenStreetMap contributors» with the copyright link — keep it on
+every map.
 
 Geocoding had moved to Nominatim while the tiles had not, so every map credited
 «© 2GIS» for data 2GIS no longer supplied.

@@ -25,14 +25,43 @@ export type LatLng = { lat: number; lng: number };
  * the page. These two constants are the ONE definition; import them rather
  * than retyping a URL, so the next provider change is a single edit.
  *
+ * ⭐ TILES ARE SAME-ORIGIN (2026-10-27): `/tiles/{z}/{x}/{y}.png` is served by
+ * our own caching proxy (deploy/Caddyfile → the `tiles` nginx), because from
+ * some Russian networks tile.openstreetmap.org does not open at all and the
+ * map rendered grey under its markers. The proxy only accepts z 0-19, so
+ * `OSM_MAX_ZOOM` must stay <= 19.
+ *
  * ⚠ No `{s}` subdomain: OSM deprecated the a/b/c subdomains and serves HTTP/2
  * from the bare host. ⚠ The attribution string is REQUIRED by the OSM tile
- * usage policy and must stay a real link.
+ * usage policy and must stay a real link — the tiles are still OSM's.
  */
-export const OSM_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
+export const OSM_TILE_URL = "/tiles/{z}/{x}/{y}.png";
+export const OSM_DIRECT_TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png";
 export const OSM_TILE_ATTRIBUTION =
-  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a>';
+  '&copy; <a href="https://www.openstreetmap.org/copyright">OpenStreetMap</a> contributors';
 export const OSM_MAX_ZOOM = 19;
+
+/**
+ * Pass as `eventHandlers` to every `<TileLayer>`: when OUR proxy fails a tile,
+ * retry that one tile ONCE straight from OSM (helps when the proxy is down and
+ * the visitor can reach OSM). The data attribute makes it one-shot, so a tile
+ * failing on both sources stops there instead of looping.
+ * Structural types on purpose — this file must not import Leaflet.
+ */
+type TileErrorLike = {
+  tile: HTMLImageElement;
+  coords: { x: number; y: number; z: number };
+};
+
+export const OSM_TILE_EVENT_HANDLERS = {
+  tileerror: ({ tile, coords }: TileErrorLike) => {
+    if (tile.dataset.osmFallback) return;
+    tile.dataset.osmFallback = "1";
+    tile.src = OSM_DIRECT_TILE_URL.replace("{z}", String(coords.z))
+      .replace("{x}", String(coords.x))
+      .replace("{y}", String(coords.y));
+  },
+};
 
 /**
  * ⭐⭐ THE SERVICE AREA IS A UNION OF PER-SETTLEMENT CIRCLES, NOT A RECTANGLE.

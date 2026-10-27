@@ -36,6 +36,12 @@ not a dependency here). Any claim resting on "the Tailwind CLI probe" is folklor
 - **Frontend:** Next.js 15 (App Router, TypeScript) in `frontend/`, Tailwind v4.
 - **Maps:** Leaflet / react-leaflet, **OpenStreetMap tiles**, **Nominatim**
   geocoding. 2GIS and Yandex are both gone — their keys are dead.
+  **Tiles are served same-origin from `/tiles/{z}/{x}/{y}.png` (2026-10-27)**:
+  Caddy → the `tiles` nginx cache (`deploy/tiles/`, volume `tiles_cache`,
+  capped at 1 GB, 7 days per tile, per-IP rate limit) → tile.openstreetmap.org,
+  because some Russian networks cannot reach OSM directly (grey map). Keep
+  «© OpenStreetMap contributors» on every map. Details and cache clearing:
+  `deploy/README.md` §12, `docs/claude/address-and-geo.md`.
 - **Production:** a Beget VPS via Docker, live by IP since 2026-10-12 and
   **at https://centreal.ru since 2026-10-18** (Railway is no longer used).
   See «Production deploy» below.

@@ -365,3 +365,52 @@ $DC exec -T caddy caddy reload --config /tmp/Caddyfile --adapter caddyfile
 
 Откат: тот же путь с `/root/Caddyfile.prev` вместо нового файла. После `docker compose up -d caddy`
 (пересоздание контейнера) Caddy читает уже актуальный `deploy/Caddyfile`.
+
+## 12. Тайлы карты через наш сервер (2026-10-27)
+
+Зачем: из части российских сетей `tile.openstreetmap.org` не открывается совсем (обрыв TLS),
+и у посетителя без VPN карта была серой, с маркерами. Сам сервер до OSM доходит
+(`curl` с сервера: 200, ~0,3 с). Поэтому браузер берет тайлы с нашего домена:
+`https://centreal.ru/tiles/{z}/{x}/{y}.png`.
+
+Путь запроса: браузер → Caddy (`handle /tiles/*` в `deploy/Caddyfile`: только GET/HEAD и
+`/tiles/<z 0-19>/<x>/<y>.png`, все остальное 404; Cookie и Authorization вырезаются) →
+сервис `tiles` (nginx, `deploy/tiles/default.conf.template`, портов не публикует) →
+`tile.openstreetmap.org`.
+
+- **В OSM уходят только** `Host`, `User-Agent` (`Centreal/1.0 (...; contact: <NOMINATIM_CONTACT_EMAIL>)`),
+  `Referer: https://centreal.ru/` и `Accept`. IP посетителя, его куки и браузерный UA в OSM не уходят.
+- **Кэш на диске:** том `centreal_tiles_cache` (`/var/cache/nginx/tiles`), потолок **1 ГБ**
+  (`max_size=1g`, nginx сам вытесняет старое), неиспользуемые тайлы удаляются через 30 дней.
+  Тайл хранится 7 дней; кэшируется только ответ 200, ошибки OSM не кэшируются.
+- **Браузеру:** `Cache-Control: public, max-age=604800` для тайла, `no-store` для ошибки.
+  Заголовок `X-Tile-Cache: HIT|MISS|...` показывает, откуда тайл.
+- **Лимит:** 20 запросов/с с одного IP, всплеск до 200, сверх этого 429. Ключ лимита
+  `X-Forwarded-For`, который ставит сам Caddy (подделать снаружи нельзя).
+- **Атрибуция обязательна:** на каждой карте «© OpenStreetMap contributors» со ссылкой
+  на https://www.openstreetmap.org/copyright. Не убирать: тайлы по-прежнему от OSM.
+- **Запасной вариант во фронтенде:** если наш `/tiles/...` вернул ошибку, Leaflet один раз
+  пробует этот тайл напрямую с OSM (`OSM_TILE_EVENT_HANDLERS`), без повторов.
+
+Проверить:
+
+```
+curl -sI --resolve centreal.ru:443:217.114.1.193 https://centreal.ru/tiles/10/618/357.png | grep -iE "HTTP|x-tile-cache|cache-control"
+$DC logs --tail=20 tiles      # строки вида "... 200 32743 cache=HIT up=- 0.000s"
+$DC exec -T tiles du -sh /var/cache/nginx/tiles </dev/null
+```
+
+Изменить конфиг nginx: правка `deploy/tiles/default.conf.template`, затем `git pull --ff-only`
+и `$DC up -d tiles` (шаблон читается только при старте контейнера; на сайт это влияет
+секунды, пока nginx перезапускается, остальное работает).
+
+**Очистить кэш** (например, если закэшировалось что-то не то). Том НЕ удалять
+(`docker volume rm` / `prune` / `down -v` запрещены, §8), чистить содержимое:
+
+```
+$DC exec -T tiles sh -c 'rm -rf /var/cache/nginx/tiles/*' </dev/null
+$DC restart tiles
+```
+
+Отключить прокси (вернуть прямые тайлы OSM): `OSM_TILE_URL` в
+`frontend/src/components/address/addressMapConstants.ts` → прямой URL, пересобрать `frontend`.

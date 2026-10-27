@@ -15,6 +15,7 @@ import "leaflet/dist/leaflet.css";
 import {
   OSM_MAX_ZOOM,
   OSM_TILE_ATTRIBUTION,
+  OSM_TILE_EVENT_HANDLERS,
   OSM_TILE_URL,
   type LatLng,
 } from "@/components/address/addressMapConstants";
@@ -137,6 +138,7 @@ export default function AddressPickerMap({
         attribution={OSM_TILE_ATTRIBUTION}
         url={OSM_TILE_URL}
         maxZoom={OSM_MAX_ZOOM}
+        eventHandlers={OSM_TILE_EVENT_HANDLERS}
       />
       {point ? (
         <Marker
