@@ -414,3 +414,7 @@ $DC restart tiles
 
 Отключить прокси (вернуть прямые тайлы OSM): `OSM_TILE_URL` в
 `frontend/src/components/address/addressMapConstants.ts` → прямой URL, пересобрать `frontend`.
+
+⚠ Пересобирать только frontend надо с `--no-deps`: `$DC up -d --build --no-deps frontend`.
+Без него `--build` пересобирает и зависимость `backend` и пересоздает его контейнер
+(2026-10-27: так backend перезапустился на несколько секунд, хотя код не менялся).
