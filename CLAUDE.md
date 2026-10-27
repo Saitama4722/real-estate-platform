@@ -188,7 +188,11 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   every service). journald is capped at `SystemMaxUse=200M`. `[measured]` the
   one-time cleanup: `/` 11G → 8.8G used of 38G; build cache 4.18 → 2.97 GB
   (the last 24 h kept); apt cache 345M → 28K; volumes byte-identical. Build
-  cache is what grows: about 1–1.5 GB per full rebuild.
+  cache is what grows: about 1–1.5 GB per full rebuild. `[measured 2026-10-27]`
+  after ~10 rebuilds in a week the cache reached 7.1 GB while DB + media +
+  dumps were < 100 MB (media 18 MB, 78 files); the weekly 7-day filter could
+  not keep up. `builder prune --filter until=24h` freed 3 GB (`/` 14G → 11G).
+  Rule: after a rebuild, run that prune (README §4).
 - **Database backups (2026-10-18), `deploy/README.md` §9.** A daily cron
   `/etc/cron.d/centreal-db-backup` (00:30 UTC = 03:30 Moscow) runs
   `/usr/local/sbin/centreal-db-backup.sh` (source `deploy/db-backup.sh`). It
