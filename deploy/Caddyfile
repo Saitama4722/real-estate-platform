@@ -5,7 +5,7 @@
 #                   "centreal.ru, www.centreal.ru" → Caddy obtains Let's Encrypt
 #                   certificates automatically and redirects HTTP → HTTPS.
 #   CANONICAL_HOST  "centreal.ru" — www.<it> answers 301 → https://<it>{uri}.
-#   PUBLIC_IP       "217.114.1.193" — http://<it> answers 301 → https://<CANONICAL_HOST>{uri}.
+#   PUBLIC_IP       "136.244.89.242" — http://<it> answers 301 → https://<CANONICAL_HOST>{uri}.
 # With CANONICAL_HOST / PUBLIC_IP unset the defaults below match no real
 # request (www.localhost, 192.0.2.1 = TEST-NET-1), so IP-only mode is unchanged.
 # Changing them needs only `docker compose ... up -d caddy` (plus a frontend

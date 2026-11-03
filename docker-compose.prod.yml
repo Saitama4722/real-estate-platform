@@ -1,4 +1,4 @@
-# Centreal — production stack for the Beget VPS (Ubuntu 24.04, 2 vCPU / 4 GB).
+# Centreal — production stack for the Vultr VPS (Ubuntu 24.04, 2 vCPU / 4 GB).
 #
 #   docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d --build
 #

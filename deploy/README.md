@@ -1,11 +1,34 @@
-# Centreal — развёртывание на сервере Beget
+# Centreal — развёртывание на сервере Vultr
 
-Сервер: Beget VPS, Ubuntu 24.04, 2 vCPU / 4 ГБ / 40 ГБ NVMe, Docker 29, Compose v5,
-IP `217.114.1.193`. Домена пока нет — сайт работает по IP, переход на `centreal.ru`
-с HTTPS делается правкой настроек (раздел «Переход на домен»).
+Сервер: **Vultr, Франкфурт (DE)**, метка `centreal-prod`, Ubuntu 24.04, 2 vCPU / 4 ГБ /
+80 ГБ SSD, Docker 29, Compose v5, IP `136.244.89.242`. Автоматические бэкапы Vultr
+включены, но это **второй слой**, а не единственный: основной способ — ежедневный дамп
+на сервере плюс копия на рабочем компьютере (§9).
+
+> ⛔ **Инцидент 2026-11-02.** Прежний VPS на Beget (`217.114.1.193`) уничтожен в ходе
+> кибератаки вместе с базой и резервными копиями, которые лежали на том же сервере.
+> Он считается потерянным и скомпрометированным: к нему не подключаться и ничего с него
+> не переносить. Все секреты на новом сервере сгенерированы заново. Правило: **резервные
+> копии не должны жить только на сервере с данными** (§9, внешняя копия).
 
 > ⛔ Docker запускается **только на сервере**. На рабочих компьютерах с Windows
 > Docker не используется — ни сборка, ни проверки.
+
+## Как выкатывать изменения (GitHub не используется)
+
+С России GitHub нестабилен, а ключ рабочего компьютера на нём не зарегистрирован,
+поэтому деплой от него **не зависит**. Репозиторий-источник лежит на самом сервере:
+голый репозиторий `/opt/centreal.git`, рабочая копия `/opt/centreal`.
+
+```bash
+# на рабочем компьютере (ветка design-system-audit, в main не сливать)
+git push vultr design-system-audit
+# на сервере
+cd /opt/centreal && git pull --ff-only && dc up -d --build
+```
+
+Remote `vultr` = `root@136.244.89.242:/opt/centreal.git`. Пуш в `origin` (GitHub) —
+по возможности, на деплой он не влияет.
 
 ## Что запускается
 
@@ -24,18 +47,43 @@ IP `217.114.1.193`. Домена пока нет — сайт работает �
 
 ---
 
-## 1. Подготовка сервера (один раз)
+## 1. Подготовка сервера (один раз; выполнено 2026-11-03)
 
-Подключиться: `ssh root@217.114.1.193`
+Подключиться: `ssh root@136.244.89.242`. Вход по SSH только по ключу (пароль отключен).
+Ключ рабочего компьютера: `C:\Users\balas\.ssh\id_ed25519` (комментарий
+`balas@DESKTOP-5KB2LCM`). Отпечаток ключа сервера (ED25519):
+`SHA256:7wflDeMAdKEvKaYo/R8GWWeUTlTnJ52fEbGiDiBnegU`.
+
+Что сделано на новом сервере (повторить в таком порядке при пересоздании):
+
+1. `apt update && apt upgrade`; пакеты `docker-ce` + `docker-compose-plugin` (из репозитория
+   Docker), `git`, `fail2ban`, `ufw`, `unattended-upgrades`, `curl`, `jq`, `cron`.
+   `postgresql-client` не ставится: восстановление идет внутри контейнера `db`.
+2. Часовой пояс UTC (cron в этом файле указан в UTC). Своп 2 ГБ: `/swapfile` в `fstab`,
+   `vm.swappiness=10` (`/etc/sysctl.d/99-centreal-swap.conf`). ⚠ Образ Vultr приходит с
+   готовым свопом ~8 ГБ, его пересоздали на 2 ГБ.
+3. Файрвол (правило для SSH добавляется ДО включения):
+4. SSH: файл `/etc/ssh/sshd_config.d/00-centreal.conf` (имя `00-`, потому что sshd берет
+   первое значение, а `50-cloud-init.conf` включает пароли):
+   `PasswordAuthentication no`, `KbdInteractiveAuthentication no`,
+   `PermitRootLogin prohibit-password`. Перед `systemctl reload ssh` выполнить `sshd -t`,
+   после перезагрузки сразу проверить вход из НОВОГО сеанса, старый не закрывать.
+5. `/etc/docker/daemon.json`: json-file, `max-size 10m`, `max-file 3`. journald 200 МБ,
+   fail2ban и еженедельная очистка Docker (§8, §10).
+6. unattended-upgrades: только security-обновления, `Automatic-Reboot "false"`
+   (`/etc/apt/apt.conf.d/52centreal-unattended`). Перезагрузку после обновления ядра
+   делать вручную в удобное время.
 
 Файрвол — открыть только SSH и веб:
 
 ```bash
+ufw default deny incoming
 ufw allow 22/tcp
 ufw allow 80/tcp
 ufw allow 443/tcp
 ufw allow 443/udp
-ufw enable
+ufw show added          # убедиться, что 22/tcp в списке
+ufw --force enable
 ufw status
 ```
 
@@ -46,7 +94,9 @@ ufw status
 
 ```bash
 cd /opt
-git clone -b design-system-audit <адрес-репозитория> centreal
+git init --bare -b design-system-audit /opt/centreal.git     # один раз
+# с рабочего компьютера: git push vultr design-system-audit
+git clone -b design-system-audit /opt/centreal.git centreal
 cd /opt/centreal
 mkdir -p deploy/backups
 cp deploy/.env.prod.example deploy/.env.prod
@@ -82,7 +132,7 @@ alias dc='docker compose -f /opt/centreal/docker-compose.prod.yml --env-file /op
    «Each machine has its OWN PostgreSQL».
 2. Скопировать его на сервер:
    ```bash
-   scp real_estate_db.dump root@217.114.1.193:/opt/centreal/deploy/backups/
+   scp real_estate_db.dump root@136.244.89.242:/opt/centreal/deploy/backups/
    ```
 3. На сервере запустить только базу и восстановить дамп:
    ```bash
@@ -133,11 +183,11 @@ dc up -d --build
 
 ```bash
 dc ps                      # все сервисы running, backend — healthy
-curl -I http://217.114.1.193/
-curl -I http://217.114.1.193/admin/login/
+curl -I http://136.244.89.242/
+curl -I http://136.244.89.242/admin/login/
 ```
 
-Открыть в браузере `http://217.114.1.193`.
+Открыть в браузере `http://136.244.89.242`.
 
 > Если главная сразу после первой сборки показывает пустые блоки — подождать
 > 1–2 минуты и обновить. Во время сборки образа сайт не может обратиться к API, поэтому
@@ -181,15 +231,15 @@ dc exec -T db pg_dump -U postgres -Fc real_estate_db > deploy/backups/real_estat
 
 ## 6. Переход на домен centreal.ru
 
-1. У регистратора создать A-запись `centreal.ru` → `217.114.1.193` и для `www`
+1. У регистратора создать A-запись `centreal.ru` → `136.244.89.242` и для `www`
    A-запись или CNAME на `centreal.ru`. Дождаться, пока `dig +short centreal.ru @8.8.8.8`
    покажет этот IP. AAAA-записей быть не должно (иначе Let's Encrypt пойдёт по IPv6).
 2. В `deploy/.env.prod` изменить (без кавычек):
    ```
    SITE_ADDRESS=centreal.ru, www.centreal.ru
    CANONICAL_HOST=centreal.ru
-   PUBLIC_IP=217.114.1.193
-   DJANGO_ALLOWED_HOSTS=centreal.ru,www.centreal.ru,217.114.1.193,backend,localhost
+   PUBLIC_IP=136.244.89.242
+   DJANGO_ALLOWED_HOSTS=centreal.ru,www.centreal.ru,136.244.89.242,backend,localhost
    CSRF_TRUSTED_ORIGINS=https://centreal.ru,https://www.centreal.ru
    CORS_ALLOWED_ORIGINS=https://centreal.ru,https://www.centreal.ru
    SITE_URL=https://centreal.ru
@@ -204,13 +254,13 @@ dc exec -T db pg_dump -U postgres -Fc real_estate_db > deploy/backups/real_estat
 4. Caddy сам получит сертификаты Let's Encrypt (это видно в `dc logs caddy`) и
    начнёт перенаправлять HTTP на HTTPS. Дальше:
    - `www.centreal.ru` → 301 на `https://centreal.ru` (тот же путь);
-   - `http://217.114.1.193` → 301 на `https://centreal.ru`;
+   - `http://136.244.89.242` → 301 на `https://centreal.ru`;
    - cookie сессии и CSRF становятся `Secure` сами, потому что `SITE_URL` начинается
      с `https://` (`backend/config/settings.py`).
 5. HSTS пока не включён. Включать, только когда HTTPS поработает без проблем.
 
 Вернуться к режиму «только IP»: `SITE_ADDRESS=:80`, `CANONICAL_HOST=` и `PUBLIC_IP=`
-пустые, адреса снова `http://217.114.1.193` (как в `.env.prod.example`), затем шаг 3.
+пустые, адреса снова `http://136.244.89.242` (как в `.env.prod.example`), затем шаг 3.
 
 ## 7. Полезное
 
@@ -315,9 +365,121 @@ dc up -d                                                     # миграции 
 в кабинете. ⛔ После восстановления копии с другого компьютера (дампа рабочего
 стола) — сразу смените пароли суперадминов (см. «Вариант А»).
 
-> Копии лежат на том же сервере, что и база: если пропадёт сервер, пропадут и
-> они. Регулярно забирайте копию куда-нибудь ещё (см. CLAUDE.md → «Резервные
-> копии»).
+> ⛔ Копии на сервере лежат рядом с базой: если пропадёт сервер, пропадут и они
+> (так погиб Beget, 2026-11-02). Поэтому есть внешняя копия, см. ниже.
+
+### Внешняя копия на рабочем компьютере (с 2026-11-04)
+
+`scripts\pull_db_backup.ps1` забирает на этот компьютер в `P:\pCloud\work\Centreal_db\`:
+
+- самый свежий дамп `real_estate_db-ГГГГ-ММ-ДД.dump` (хранятся 8 последних);
+- папку `media\`: все фото с сервера, **только добавляет и обновляет, ничего не удаляет**
+  (если сервер потеряет файлы, копия на компьютере останется). Один вызов ssh и один
+  `tar` в формате pax: в GNU-формате Windows ломает кириллицу в именах (`Скриншот-*.jpg`).
+
+Правила SSH те же: одна попытка на шаг, `BatchMode=yes`, `ConnectTimeout=10`, без повторов.
+Журнал: `P:\pCloud\work\Centreal_db\pull.log`.
+
+Расписание (Планировщик заданий, без прав администратора, запускается от текущего
+пользователя; если компьютер был выключен, задание стартует при ближайшем включении):
+
+```powershell
+$act = New-ScheduledTaskAction -Execute 'powershell.exe' -Argument '-NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File "P:\pCloud\work\Web_projects\Centreal\real-estate-platform\scripts\pull_db_backup.ps1"'
+$trg = New-ScheduledTaskTrigger -Daily -At '12:00'
+$set = New-ScheduledTaskSettingsSet -StartWhenAvailable -AllowStartIfOnBatteries -DontStopIfGoingOnBatteries -ExecutionTimeLimit (New-TimeSpan -Hours 1) -MultipleInstances IgnoreNew
+$prn = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -LogonType Interactive -RunLevel Limited
+Register-ScheduledTask -TaskName 'Centreal DB pull' -Action $act -Trigger $trg -Settings $set -Principal $prn -Force
+```
+
+Автоматические бэкапы Vultr включены, но это **второй слой**: они снимают образ диска
+целиком и восстанавливаются только как новый диск. Основа остаётся ежедневный дамп плюс
+эта внешняя копия.
+
+## 9a. Замена боевой базы более новым дампом (процедура, не выполнялась)
+
+Нужна, когда появится более свежая база (например, с ноутбука владельца:
+`P:\pCloud\work\Centreal_db\laptop_real_estate_db.dump`) или копия со старого сервера.
+Сейчас на сервере база рабочего стола на 2026-09-01: данные 2026-09-01 … 2026-11-02
+в ней отсутствуют. ⚠ Процедура заменяет ВСЕ данные базы. Порядок важен.
+
+Проверено 2026-11-04 на дампе рабочего стола: шаг 0 (временная база, счетчики совпали,
+временная база удалена), шаг 1 (выборка заявок) и шаг 6 (`--skip-old-files` в пробной
+папке: существующий файл не тронут, новый добавлен). Шаги 3-5 на боевой базе не запускались.
+
+```bash
+cd /opt/centreal
+DC="docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod"
+NEW=laptop_real_estate_db.dump        # имя файла, уже лежащего в deploy/backups/
+```
+
+0. **Проверить дамп, ничего не меняя.** Файл на сервер: `scp` в `deploy/backups/`.
+   Затем восстановление во временную базу и сравнение (боевая база не трогается):
+   ```bash
+   $DC exec -T db pg_restore --list < deploy/backups/$NEW | head -5
+   $DC exec -T db psql -U postgres -c "DROP DATABASE IF EXISTS real_estate_db_restoretest;"
+   $DC exec -T db psql -U postgres -c "CREATE DATABASE real_estate_db_restoretest TEMPLATE template0 ENCODING 'UTF8';"
+   $DC exec -T db pg_restore -U postgres -d real_estate_db_restoretest --no-owner --exit-on-error /backups/$NEW
+   for t in properties_property users_user leads_lead submissions_salerequest owners_owner; do
+     echo "$t prod=$($DC exec -T db psql -U postgres -d real_estate_db -Atc "select count(*) from $t" </dev/null) new=$($DC exec -T db psql -U postgres -d real_estate_db_restoretest -Atc "select count(*) from $t" </dev/null)"
+   done
+   $DC exec -T db psql -U postgres -c "DROP DATABASE real_estate_db_restoretest;"   # удалять только временную
+   ```
+1. **Выгрузить настоящие заявки, созданные после первого восстановления**, чтобы не потерять их
+   (тестовые «Пидтест» исключить). Заявки лежат в `leads_lead` и `submissions_salerequest`:
+   ```bash
+   $DC exec -T db psql -U postgres -d real_estate_db -c "\copy (select * from leads_lead where created_at > '2026-11-04') to '/backups/leads_after_restore.csv' csv header"
+   $DC exec -T db psql -U postgres -d real_estate_db -c "\copy (select * from submissions_salerequest where created_at > '2026-11-04') to '/backups/salerequests_after_restore.csv' csv header"
+   ```
+   Проверить, что в файлах нет тестовых строк, и вернуть нужные после шага 7.
+2. **Страховочная копия текущего состояния:** `/usr/local/sbin/centreal-db-backup.sh`.
+3. **Остановить запись в базу:** `$DC stop backend celery celery-beat frontend`.
+4. **Восстановить:**
+   ```bash
+   $DC exec -T db pg_restore -U postgres -d real_estate_db --clean --if-exists --no-owner /backups/$NEW
+   ```
+5. **Миграции и запуск:** `$DC up -d` (backend применяет миграции при старте). Если
+   дамп новее кода, сначала `git pull --ff-only`.
+6. **Фото из нового источника без удаления существующих** (`--skip-old-files`: уже лежащее
+   не перезаписывается и не удаляется). С компьютера:
+   ```
+   tar -C <папка media> -cf - . | ssh root@136.244.89.242 "cd /var/lib/docker/volumes/centreal_media/_data && tar -xf - --no-same-owner --skip-old-files"
+   ```
+   Проверить, что у каждой строки с фото есть файл (скрипт проверки: цикл по всем
+   `FileField` через `manage.py shell`, как при первом восстановлении 2026-11-04).
+7. **Заново обезвредить учётки:** в восстановленной базе вернулись старые хеши и права.
+   Выполнить тот же скрипт, что после первого восстановления: суперадмин `i@bussinesw.ru`
+   получает новый случайный пароль (в `/root/initial-credentials.txt`, 600), остальные
+   суперпользователи и сотрудники теряют права, пароль риэлторов делается
+   неиспользуемым, `daitama@yandex.ru` отключается.
+8. **Вернуть выгруженные заявки** (если были) через CRM или `psql \copy ... from`.
+9. **Проверить:** `curl -sk --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/api/properties/`,
+   `bash deploy/db-restore-test.sh`, число объектов в кабинете, главная и страница объекта.
+
+## 9b. Режим «до переключения DNS» (тестовый TLS)
+
+Пока A-запись не указывает на сервер, Let's Encrypt не выдаст сертификат, а частые
+попытки упираются в лимиты. Поэтому до переключения Caddy запускается с внутренним
+сертификатом (`local_certs`) через файлы, которые лежат **только на сервере** и не в git
+(`deploy/Caddyfile.predns`, `docker-compose.predns.yml`, оба в `.git/info/exclude`):
+
+```bash
+# запуск в тестовом режиме (так сервер работает до переключения)
+docker compose -f docker-compose.prod.yml -f docker-compose.predns.yml --env-file deploy/.env.prod up -d
+# проверка (браузер и curl видят самоподписанный сертификат, поэтому -k)
+curl -sk --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/api/properties/
+```
+
+**Переключение (после смены A-записи):** убрать тестовый файл и перезапустить только
+Caddy с боевым `deploy/Caddyfile`:
+
+```bash
+docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d caddy
+docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod logs -f caddy   # ждать "certificate obtained successfully"
+```
+
+Caddy сам получит сертификаты для `centreal.ru` и `www.centreal.ru` (tls-alpn-01 / http-01),
+пока запись `A` указывает на этот сервер. Пересборка frontend не нужна: адреса `https://centreal.ru`
+вшиты в сборку с самого начала.
 
 ## 10. fail2ban (защита SSH) — бан НИКОГДА не блокирует сайт
 
@@ -335,7 +497,7 @@ fail2ban-client set sshd unbanip 1.2.3.4    # разбанить один адр
 iptables -S | grep f2b                      # правило должно содержать --dports 22
 ```
 
-Если забанили вас самих и SSH недоступен — веб-консоль Beget (VNC):
+Если забанили вас самих и SSH недоступен — веб-консоль Vultr (View Console):
 `fail2ban-client set sshd unbanip ВАШ_IP` (или `fail2ban-client unban --all`).
 
 Снаружи забрать свежую копию базы на компьютер: `scripts\pull_db_backup.ps1`
@@ -343,7 +505,7 @@ iptables -S | grep f2b                      # правило должно сод
 
 ## 11. Кэширование в браузере (2026-10-26)
 
-Проверено `curl -sI` с сервера (`--resolve centreal.ru:443:217.114.1.193`):
+Проверено `curl -sI` с сервера (`--resolve centreal.ru:443:136.244.89.242`):
 
 | Что | Cache-Control | Кто отдает |
 | --- | --- | --- |
@@ -409,7 +571,7 @@ $DC exec -T caddy caddy reload --config /tmp/Caddyfile --adapter caddyfile
 Проверить:
 
 ```
-curl -sI --resolve centreal.ru:443:217.114.1.193 https://centreal.ru/tiles/10/618/357.png | grep -iE "HTTP|x-tile-cache|cache-control"
+curl -sI --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/tiles/10/618/357.png | grep -iE "HTTP|x-tile-cache|cache-control"
 $DC logs --tail=20 tiles      # строки вида "... 200 32743 cache=HIT up=- 0.000s"
 $DC exec -T tiles du -sh /var/cache/nginx/tiles </dev/null
 ```

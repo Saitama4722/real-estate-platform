@@ -42,15 +42,15 @@ not a dependency here). Any claim resting on "the Tailwind CLI probe" is folklor
   because some Russian networks cannot reach OSM directly (grey map). Keep
   «© OpenStreetMap contributors» on every map. Details and cache clearing:
   `deploy/README.md` §12, `docs/claude/address-and-geo.md`.
-- **Production:** a Beget VPS via Docker, live by IP since 2026-10-12 and
-  **at https://centreal.ru since 2026-10-18** (Railway is no longer used).
-  See «Production deploy» below.
+- **Production:** a Vultr VPS (Frankfurt, `136.244.89.242`) via Docker, built 2026-11-03
+  after the Beget VPS was destroyed on 2026-11-02. **https://centreal.ru goes live when the
+  DNS A record is switched** (pending; see «Production deploy» below). Railway is no longer used.
 - **⛔ Docker is NEVER run on the Windows dev machines** (no `docker build`, no
   `docker compose`, not even to "just check"). Production images are built
   and checked **only on the VPS**. Locally you may only validate the files
   (YAML well-formed, referenced paths exist).
 
-### Production deploy (Beget VPS) — `deploy/README.md`
+### Production deploy (Vultr VPS) — `deploy/README.md`
 
 `docker-compose.prod.yml` (repo root) with these services:
 - caddy, the only service with ports 80/443 (`deploy/Caddyfile`, site
@@ -96,130 +96,120 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   tests, set `LEADS_NOTIFICATIONS_ENABLED=False`, `up -d celery`, test, set it
   back, and check for real leads created in that window.
 
-#### Current server state (first deploy 2026-10-12, domain + HTTPS 2026-10-18)
+#### ⛔ Incident 2026-11-02 and the migration to Vultr (2026-11-03/04)
 
-- **Server:** `217.114.1.193` (Beget, Ubuntu 24.04, 2 vCPU / 3.8 GiB). Repo at
-  **`/opt/centreal`**, branch `design-system-audit`. Access: `ssh root@217.114.1.193`.
-- **Compose command** (from `/opt/centreal`):
-  `docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod <cmd>`.
-  `deploy/.env.prod` exists only on the server (`chmod 600`). Its secrets were
-  generated there and are never copied off it.
-- **Running mode: domain + HTTPS since 2026-10-18.** `SITE_ADDRESS=centreal.ru,
-  www.centreal.ru`, `CANONICAL_HOST=centreal.ru`, `PUBLIC_IP=217.114.1.193`;
-  site/API/CSRF/CORS URLs are all `https://centreal.ru`. Caddy obtained Let's
-  Encrypt certificates for both names on the first try (tls-alpn-01; it
-  renews them itself). `www` → 301 → apex, `http://` → 308 → `https://`,
-  `http://217.114.1.193` → 301 → `https://centreal.ru{uri}`; session/CSRF
-  cookies are `Secure`; **no HSTS yet** `[measured with curl --resolve from
-  the server]`. Going back to IP-only: `deploy/README.md` → «Переход на
-  домен».
-- **No env backups are kept on the server.** The two `/root/env.prod.*`
-  copies made during the domain and Telegram changes were `shred -u`'d on
-  2026-10-18 (none remain anywhere outside the repo `[measured]`). If you
-  back up `deploy/.env.prod` before an edit, keep it mode 600 and shred it
-  when done.
-- **DNS is at REG.RU** (ns1/ns2.reg.ru), **managed by a friend of the owner**,
-  not by us: `A @` → 217.114.1.193, `www` is a CNAME to it, no AAAA, no CAA.
-  Yandex mail records exist there too, and so do old district CNAME subdomains.
-  Don't touch either. Ask the owner for any DNS change.
-- **Telegram lead notifications are ON in prod since 2026-10-18**
-  (`LEADS_NOTIFICATIONS_ENABLED=True`). `TELEGRAM_BOT_TOKEN` and
-  `TELEGRAM_CHAT_ID` were copied from the laptop's local `backend/.env`
-  (same bot, same supergroup), piped over ssh stdin and never printed.
-  `[measured]` end to end: a public `POST /api/leads/` (lead #2, «Тест
-  Пидтест», then deleted; counts back to baseline, real lead #1 untouched) →
-  celery `send_lead_telegram_notification` received → «Telegram lead
-  notification sent» in 1.1 s; `getChat` → `ok=True`, type supergroup.
-  ⚠ Copying env values from Windows: Python's text-mode stdout turns `\n`
-  into `\r\n`, so strip `\r` on the server (`settings.py` `.strip()`s these
-  vars anyway).
-- `MEDIA_STORAGE_BACKEND=local`. All 7 services are up and backend is
-  healthy `[measured]`. One superadmin (pk 1) was created by
-  `create_initial_admin`; `INITIAL_ADMIN_PASSWORD` was then removed from the env.
-- **Data:** only the public content is loaded, from **fixtures `01_locations` +
-  `02_articles`** (283 objects: 2 cities, 89 districts, 33 neighborhoods, 51
-  residential complexes, 24 guides, 15 articles), and all 41 sequences were
-  reset. **Users, owners and properties (incl. PID000001) are NOT restored
-  yet.** That waits for the desktop `pg_dump` (`deploy/README.md`, Вариант А,
-  including the mandatory superuser-password step). No covers exist in this
-  data, so there are no media files to move yet.
-- **Server hardening:** **ufw enabled, allowing only 22/80/443 tcp**. Docker
-  publishes only Caddy's 80/443; db/redis sit on an internal network
-  `[measured from the server]`. **2 GiB swap** at `/swapfile` (in fstab),
-  `vm.swappiness=10` in `/etc/sysctl.d/99-centreal-swap.conf`, so frontend
-  rebuilds don't run out of memory.
-- **⚠ Port checks from the laptop are worthless.** Its VPN/proxy TUN
-  interface (`198.18.0.1`) accepts every TCP connection, so even random ports
-  look "open". Check exposure ON the server (`ss -tln`, Docker port mappings,
-  connecting to the public IP from the host).
-- **⚠ "centreal.ru doesn't open from the laptop" = the laptop's VPN, not the
-  server (2026-10-18).** The VPN client is **Koala Clash** (`mihomo` core, TUN
-  adapter «Meta», DNS `198.18.0.2`). It hijacks ALL DNS, even direct queries to
-  8.8.8.8, answers `centreal.ru` with the fake-IP `198.18.0.5`, and its
-  domain rule sends the site through a proxy that resets the TLS handshake.
-  `[measured]` the same laptop got HTTP 200 with
-  `curl --resolve centreal.ru:443:217.114.1.193`, SSH worked, its IP was not
-  banned, and Caddy had served it. Fix on the laptop: a `DIRECT` rule plus a
-  fake-ip-filter entry for `centreal.ru` in Koala Clash, or quit the app
-  completely (the TUN adapter outlives "VPN off"). Diagnose with
-  `Resolve-DnsName centreal.ru`: a `198.18.x.x` answer means the VPN client.
-- **fail2ban (2026-10-18), `deploy/README.md` §10.** One jail, `sshd`, from
-  `deploy/fail2ban-centreal.local` → `/etc/fail2ban/jail.d/zz-centreal.local`:
-  `maxretry 10` / `findtime 10m` / `bantime 10m`, owner IP `5.180.243.152` in
-  `ignoreip`. **⛔ The ban action must stay port-scoped**
-  (`iptables-ipset-proto6`, `port = ssh` → the rule matches `--dports 22`
-  only): a ban must never block the website. Never use an *allports* action.
-  At setup it held 1 ban (`195.178.110.26`, a username-guessing scanner) with
-  760 bans and ~11.9k failures in total: SSH on 22 is scanned constantly.
-- **SSH from scripts:** always `-o BatchMode=yes -o ConnectTimeout=10`, one
-  attempt, no retry loops (`scripts/pull_db_backup.ps1`, not scheduled yet).
-- **⛔ NEVER prune or remove Docker VOLUMES on the server.** The database
-  (`centreal_pgdata`) and media (`centreal_media`) are volumes; Redis's
-  `/data` is an anonymous one. Forbidden: `docker system prune -a`,
-  `docker volume prune`, `docker volume rm`, `dc down -v`. Allowed: only
-  `docker image prune -f` (dangling) and `docker builder prune -f --filter
-  until=…`. Record the volume sizes before any cleanup and compare after.
-- **Disk hygiene (2026-10-18), `deploy/README.md` §8.** A weekly cron
-  `/etc/cron.d/centreal-docker-hygiene` (Sunday 02:00 UTC = 05:00 Moscow;
-  the server clock is UTC) runs `/usr/local/sbin/centreal-docker-hygiene.sh`:
-  dangling images plus build cache older than 3 days (72h; 168h until 2026-10-27), logged to
-  `/var/log/centreal-docker-hygiene.log` (the last 200 lines). Container logs
-  are capped in `docker-compose.prod.yml` (`x-logging`: json-file, 10m × 3,
-  every service). journald is capped at `SystemMaxUse=200M`. `[measured]` the
-  one-time cleanup: `/` 11G → 8.8G used of 38G; build cache 4.18 → 2.97 GB
-  (the last 24 h kept); apt cache 345M → 28K; volumes byte-identical. Build
-  cache is what grows: about 1–1.5 GB per full rebuild. `[measured 2026-10-27]`
-  after ~10 rebuilds in a week the cache reached 7.1 GB while DB + media +
-  dumps were < 100 MB (media 18 MB, 78 files); the weekly 7-day filter could
-  not keep up. `builder prune --filter until=24h` freed 3 GB (`/` 14G → 11G).
-  Rule: after a rebuild, run that prune (README §4).
-- **Database backups (2026-10-18), `deploy/README.md` §9.** A daily cron
-  `/etc/cron.d/centreal-db-backup` (00:30 UTC = 03:30 Moscow) runs
-  `/usr/local/sbin/centreal-db-backup.sh` (source `deploy/db-backup.sh`). It
-  writes `pg_dump -Fc` to `/root/backups/real_estate_db-YYYY-MM-DD.dump`
-  (dir 700, files 600; the date is Moscow's), verifies it with `pg_restore
-  --list`, keeps the newest 14 daily + 8 Sunday dumps (only that exact name
-  pattern is ever deleted), logs to `/var/log/centreal-db-backup.log`, and on
-  failure alerts the Telegram group. The token goes to curl via `-K -` on
-  stdin, never on argv. `[measured]` first run: 264 934 B, 507 TOC entries,
-  0.7 s. The rotation was tested on 60 fake files: 20 kept (14 newest + 8
-  Sundays), 40 removed, 4 non-matching decoys untouched. The alert transport
-  was checked with a read-only `getChat` (ok, supergroup); no fake alert was
-  sent to the group.
-  - **Restore test:** `bash deploy/db-restore-test.sh [dump]` restores into the
-    TEMPORARY `real_estate_db_restoretest`, compares 7 tables' row counts with
-    production and drops only that database (guarded against the production
-    name). `[measured]` 2026-10-18: leads 3, sale requests 0, users 2,
-    properties 0, cities 2, districts 89, articles 15, all equal. Databases
-    before and after: `postgres, real_estate_db`.
-  - **⚠ Off-site copy: NOT set up yet.** The dumps live on the same VPS, so
-    losing the server loses them too. See the proposal in the 2026-10-18 report.
-- **Kernel:** running 6.8.0-146, while 6.8.0-147 is installed and boots on
-  the next reboot. There was no old kernel to remove (`autoremove` would
-  remove nothing). Don't remove 147.
-- **⚠ Remote scripts:** in `ssh … 'bash -s' <<EOF`, give every
-  `docker compose exec -T` a `</dev/null`. Otherwise it swallows the rest of
-  the script from stdin and the remaining commands silently never run.
+- **The Beget VPS (217.114.1.193) was destroyed in a cyberattack on 2026-11-02**, with
+  its database and the only backups, which lived on the same server. It is **lost and
+  untrusted**: never connect to it, never reuse anything from it. Rule that came out of
+  it: **backups must never live only on the server that holds the data** (below).
+- **GitHub is unreliable from Russia, and this PC's SSH key is not registered there.**
+  Deploys therefore do NOT depend on it: `git push vultr design-system-audit` (remote
+  `vultr` = `root@136.244.89.242:/opt/centreal.git`), then on the server
+  `cd /opt/centreal && git pull --ff-only && dc up -d --build`. Pushing to `origin` is
+  best-effort only. Never merge `design-system-audit` into `main`.
+- **Data on the new server is the desktop's DB as of 2026-09-01** (the laptop, which
+  likely has newer data, was unreachable). **Missing versus the old production:** everything
+  created 2026-09-01 … 2026-11-02 (site leads, CRM objects and photos, new users). The
+  later replacement procedure is `deploy/README.md` §9a (written and tested in parts,
+  never run on the live DB).
+- **⏳ TODO (pending): rotate the Telegram bot token (it lived on the Beget server compromised on 2026-11-02).**
+  The new server reuses the old `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` from the local
+  `backend/.env` by the owner's decision (risk accepted). To rotate: `/revoke` in
+  @BotFather, put the new token into `backend/.env` here AND `deploy/.env.prod` on the
+  server (`chmod 600`, strip `\r`), `dc up -d backend celery`, test with one throwaway lead.
+- **Secret rotation rule:** every secret on the new server was generated there
+  (`DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`). Never copy a secret from a machine that may
+  be compromised; after any suspected leak, regenerate and restart.
+
+#### Current server state (Vultr, built 2026-11-03)
+
+- **Server:** Vultr Frankfurt, label `centreal-prod`, **`136.244.89.242`**, Ubuntu 24.04,
+  2 vCPU / 3.8 GiB / 75 GB disk, Docker 29, Compose v5. Vultr automatic backups are ON
+  (a second layer, not the only one). Repo at **`/opt/centreal`**, branch
+  `design-system-audit`, bare repo `/opt/centreal.git`. Access: `ssh root@136.244.89.242`
+  (this PC's key `balas@DESKTOP-5KB2LCM`; host key ED25519
+  `SHA256:7wflDeMAdKEvKaYo/R8GWWeUTlTnJ52fEbGiDiBnegU`).
+- **8 services:** caddy, frontend, backend, celery, celery-beat, db (postgres:18), redis,
+  tiles. All Up, backend/db/redis/tiles healthy; ~0.5 GB RAM used by containers, swap
+  unused, disk 14 % `[measured 2026-11-04]`.
+- **Compose command:** `cd /opt/centreal && docker compose -f docker-compose.prod.yml
+  --env-file deploy/.env.prod <cmd>` (shortcut script `/root/dc`; before the DNS switch it
+  needs `EXTRA_COMPOSE="-f docker-compose.predns.yml"`). `deploy/.env.prod` exists only on
+  the server (`chmod 600`), never printed, never committed.
+- **Mode until DNS is switched: TEST TLS.** The A record still points at the dead Beget
+  IP, so Let's Encrypt cannot issue. Caddy runs with the untracked, server-only
+  `deploy/Caddyfile.predns` (`local_certs`) via `docker-compose.predns.yml`; test with
+  `curl -sk --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/...`. The switch
+  procedure is `deploy/README.md` §9b. `SITE_ADDRESS=centreal.ru, www.centreal.ru`,
+  `CANONICAL_HOST=centreal.ru`, `PUBLIC_IP=136.244.89.242`, all URLs `https://centreal.ru`,
+  `MEDIA_STORAGE_BACKEND=local`, cookies `Secure`.
+- **DNS is at REG.RU** (ns1/ns2.reg.ru), **managed by a friend of the owner**, not by us.
+  Current records `[measured 2026-11-04 with dig @ns1.reg.ru]`: `A @ 217.114.1.193` (TTL
+  86400), `www` CNAME → `centreal.ru`, no AAAA, no CAA; Yandex mail: `MX mx.yandex.net`,
+  SPF/verification TXT, `mail` CNAME → `domain.mail.yandex.net`, `mail._domainkey` TXT. Nine
+  old district CNAMEs → `centreal.ru` (aderbievka, kabardinka, betta, divnomorskoe,
+  arhipo-osipovka, beregovoe, praskoveevka, vozrozhdenie, krinitsa): recommended to
+  delete. Never touch the Yandex mail records.
+- **Telegram lead notifications are ON** (`LEADS_NOTIFICATIONS_ENABLED=True`, token and chat
+  copied from the local `backend/.env`, never printed). `[measured]` `getChat` from the server:
+  ok, supergroup. Testing the lead form sends real Telegram messages: use one throwaway
+  lead («Тест Пидтест») and delete it afterwards.
+- **Accounts after the restore** `[measured]`: `i@bussinesw.ru` superadmin with a fresh random
+  temporary password in **`/root/initial-credentials.txt`** (root-only, 600; change it at
+  first login, then `shred -u` the file); `daitama@yandex.ru` deactivated; realtor
+  `79288497980@yandex.ru` has an unusable password and needs a new one set. `admin@admin.com`
+  and PIDTEST objects do not exist in this data.
+- **Data restored** (from `P:\pCloud\work\Centreal_db\real_estate_db-2026-11-03-desktop.dump`):
+  3 properties (PID000001 Krasnodar, PID000002/3 Gelendzhik), 3 users, 7 leads, 2 sale
+  requests, 2 owners, 15 articles, 2 cities, 89 districts, 33 neighborhoods, 51 residential
+  complexes, 11 + 6 photo rows `[measured: counts equal to the local DB]`. Media: all 487
+  files of `backend/media` copied into the `centreal_media` volume; 73 file references
+  checked, 0 missing.
+- **Server hardening (2026-11-03), `deploy/README.md` §1:** ufw allows only 22/80/443 tcp and
+  443/udp; **SSH key-only** (`/etc/ssh/sshd_config.d/00-centreal.conf`:
+  `PasswordAuthentication no`, `PermitRootLogin prohibit-password`; password login
+  `[measured]` refused); fail2ban `sshd` jail from `deploy/fail2ban-centreal.local`; Docker
+  logs 10m × 3; journald 200M; unattended-upgrades security only, no automatic reboot; UTC;
+  2 GiB swap, swappiness 10. Docker publishes only Caddy's 80/443.
+- **⚠ Port checks from the laptop are worthless.** Its VPN/proxy TUN interface (`198.18.0.1`)
+  accepts every TCP connection. Check exposure ON the server (`ss -tln`, Docker port mappings).
+- **⚠ "centreal.ru doesn't open from this PC" = Koala Clash, not the server.** The VPN
+  client (`mihomo`, TUN adapter «Meta», DNS `198.18.0.2`) hijacks ALL DNS, answers
+  `centreal.ru` with the fake-IP `198.18.x.x` and resets the TLS handshake. Diagnose with
+  `Resolve-DnsName centreal.ru`; use `curl --resolve` or run the checks ON the server.
+  Fix: a `DIRECT` rule plus a fake-ip-filter entry for `centreal.ru`, or quit the app fully.
+- **fail2ban, `deploy/README.md` §10.** One jail, `sshd`, port-scoped
+  (`iptables-ipset-proto6`, `port = ssh`): **a ban must never block the website**; never
+  use an *allports* action. Owner IP `5.180.243.152` in `ignoreip`.
+- **SSH from scripts:** always `-o BatchMode=yes -o ConnectTimeout=10`, ONE attempt, no retry
+  loops. A heredoc `ssh … 'bash -s' <<EOF` needs `</dev/null` on every `docker compose exec -T`.
+  ⚠ Do not pipe secrets into `bash -s` (the script and the data share stdin): copy the script
+  to the server first, then pipe only the data.
+- **⛔ NEVER prune or remove Docker VOLUMES on the server.** Database (`centreal_pgdata`),
+  media (`centreal_media`) and tiles are volumes. Forbidden: `docker system prune -a`,
+  `docker volume prune`, `docker volume rm`, `dc down -v`. Allowed: `docker image prune -f`
+  and `docker builder prune -f --filter until=…`. Disk hygiene: weekly cron
+  `/etc/cron.d/centreal-docker-hygiene` (Sunday 02:00 UTC; dangling images + build cache
+  older than 72 h), `deploy/README.md` §8. After a rebuild run
+  `docker builder prune -f --filter until=24h`.
+- **Database backups, `deploy/README.md` §9.** Daily 00:30 UTC `centreal-db-backup.sh` →
+  `/root/backups/real_estate_db-YYYY-MM-DD.dump` (14 daily + 8 Sunday, verified with
+  `pg_restore --list`, Telegram alert on failure). `[measured 2026-11-04]` first run
+  291 247 B, 507 TOC entries; `deploy/db-restore-test.sh` restored it into a temporary DB, all
+  7 table counts equal, temporary DB dropped.
+  - **Off-site copy (set up 2026-11-04):** `scripts\pull_db_backup.ps1` pulls the newest
+    dump (keeps 8) and the media directory (add-only, never deletes) into
+    `P:\pCloud\work\Centreal_db\` over one ssh call each. Scheduled daily 12:00 by the
+    Windows task **`Centreal DB pull`** (current user, no admin, runs missed starts as soon
+    as possible); the task result and `pull.log` showed success `[measured]`. If this PC
+    is off for days, the off-site copy ages: check `pull.log`.
+    Lessons: Windows `tar` mangles Cyrillic file names from a GNU archive (use
+    `--format=pax --pax-option=hdrcharset=UTF-8`); Task Scheduler needs
+    `[Console]::OutputEncoding = UTF8`; dot-files are Hidden here (`-Force`).
+- **Known gap:** deleting a property in the CRM leaves its photo files on disk (orphans).
+  `[measured]` during the PIDTEST check; clean up by exact path (see
+  `docs/claude/media-and-images.md`).
+- **Kernel:** the image is on 6.8.0-147; no reboot is pending.
 
 ### Ports are FIXED. Do not auto-select, do not walk.
 
