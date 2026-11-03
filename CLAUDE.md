@@ -43,8 +43,8 @@ not a dependency here). Any claim resting on "the Tailwind CLI probe" is folklor
   «© OpenStreetMap contributors» on every map. Details and cache clearing:
   `deploy/README.md` §12, `docs/claude/address-and-geo.md`.
 - **Production:** a Vultr VPS (Frankfurt, `136.244.89.242`) via Docker, built 2026-11-03
-  after the Beget VPS was destroyed on 2026-11-02. **https://centreal.ru goes live when the
-  DNS A record is switched** (pending; see «Production deploy» below). Railway is no longer used.
+  after the Beget VPS was destroyed on 2026-11-02. **https://centreal.ru is live on it since
+  2026-11-04** (see «Production deploy» below). Railway is no longer used.
 - **⛔ Docker is NEVER run on the Windows dev machines** (no `docker build`, no
   `docker compose`, not even to "just check"). Production images are built
   and checked **only on the VPS**. Locally you may only validate the files
@@ -135,12 +135,19 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
 - **Compose command:** `cd /opt/centreal && docker compose -f docker-compose.prod.yml
   --env-file deploy/.env.prod <cmd>` (shortcut script `/root/dc`; before the DNS switch it
   needs `EXTRA_COMPOSE="-f docker-compose.predns.yml"`). `deploy/.env.prod` exists only on
-  the server (`chmod 600`), never printed, never committed.
-- **Mode until DNS is switched: TEST TLS.** The A record still points at the dead Beget
-  IP, so Let's Encrypt cannot issue. Caddy runs with the untracked, server-only
-  `deploy/Caddyfile.predns` (`local_certs`) via `docker-compose.predns.yml`; test with
-  `curl -sk --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/...`. The switch
-  procedure is `deploy/README.md` §9b. `SITE_ADDRESS=centreal.ru, www.centreal.ru`,
+  the server (`chmod 600`), never printed, never committed. (Earlier note about
+  `EXTRA_COMPOSE` is obsolete: since the DNS switch plain `/root/dc` is the real mode.)
+- **LIVE at https://centreal.ru since 2026-11-04 (DNS switched 00:30 Moscow).** `[measured]`
+  `A @` = 136.244.89.242 at ns1/ns2.reg.ru, 8.8.8.8, 1.1.1.1, 9.9.9.9, 77.88.8.8. Caddy now
+  runs the real `deploy/Caddyfile` (plain `dc up -d caddy`) and got Let's Encrypt
+  certificates for `centreal.ru` and `www.centreal.ru` on the first try (tls-alpn-01,
+  issuer YE2, valid to 2027-02-01, self-renewing). Checked with strict TLS: `/`, `/catalog`,
+  `/articles`, `/api/properties/`, `/admin/login/`, a tile: 200; `www` → 301 → apex;
+  `http` → 308 → https; `http://136.244.89.242` → 301 → `https://centreal.ru{uri}`; no HSTS
+  yet. Test lead 174 («Тест Пидтест») → Telegram «notification sent» in 0.19 s, then deleted
+  (leads back to 7, max id 13). The pre-DNS test-TLS files
+  (`deploy/Caddyfile.predns`, `docker-compose.predns.yml`, server-only) are now UNUSED; do not
+  pass `-f docker-compose.predns.yml` any more. `SITE_ADDRESS=centreal.ru, www.centreal.ru`,
   `CANONICAL_HOST=centreal.ru`, `PUBLIC_IP=136.244.89.242`, all URLs `https://centreal.ru`,
   `MEDIA_STORAGE_BACKEND=local`, cookies `Secure`.
 - **DNS is at REG.RU** (ns1/ns2.reg.ru), **managed by a friend of the owner**, not by us.
