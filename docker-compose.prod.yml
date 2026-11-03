@@ -209,7 +209,7 @@ services:
     ports:
       - "80:80"
       - "443:443"
-      - "443:443/udp"
+      # No 443/udp: HTTP/3 is disabled on purpose (see deploy/Caddyfile).
     volumes:
       - ./deploy/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data

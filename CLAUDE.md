@@ -172,12 +172,24 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   complexes, 11 + 6 photo rows `[measured: counts equal to the local DB]`. Media: all 487
   files of `backend/media` copied into the `centreal_media` volume; 73 file references
   checked, 0 missing.
-- **Server hardening (2026-11-03), `deploy/README.md` §1:** ufw allows only 22/80/443 tcp and
-  443/udp; **SSH key-only** (`/etc/ssh/sshd_config.d/00-centreal.conf`:
+- **Server hardening (2026-11-03), `deploy/README.md` §1:** ufw allows only 22/80/443 tcp (443/udp
+  was closed 2026-11-04, see HTTP/3 below); **SSH key-only** (`/etc/ssh/sshd_config.d/00-centreal.conf`:
   `PasswordAuthentication no`, `PermitRootLogin prohibit-password`; password login
   `[measured]` refused); fail2ban `sshd` jail from `deploy/fail2ban-centreal.local`; Docker
   logs 10m × 3; journald 200M; unattended-upgrades security only, no automatic reboot; UTC;
   2 GiB swap, swappiness 10. Docker publishes only Caddy's 80/443.
+- **⛔ HTTP/3 (QUIC) is OFF since 2026-11-04 — do not re-enable it.** Symptoms after the move to
+  Vultr: no photos on cards, a slow avatar, no map tiles. The data was fine `[measured]`
+  (44/44 photo file references on disk, Caddy serves them in 7 ms, tile proxy 200, OSM
+  reachable). Cause `[measured from the Caddy access log]`: a visitor on Rostelecom received
+  photos over HTTP/3 in truncated pieces (57 172 B file: 6 397 B in 5.9 s, then 14 636 B in
+  11.7 s; 237 897 B file: 512 B and 15 037 B), while HTTP/2 over TCP delivered 142 877 B in 60 ms.
+  Browsers had been told `alt-svc: h3=":443"; ma=2592000`. Fix: `servers { protocols h1 h2 }` and
+  `header Alt-Svc "clear"` in `deploy/Caddyfile`, no `443/udp` in compose or ufw
+  (`deploy/README.md` §13). The old Beget server was inside Russia, which is why it never
+  showed this. `[measured]` from this PC (via the Happ tunnel, so not a clean ISP test) TCP
+  downloads also froze near 21.5 KB; if users still report broken photos or maps after the
+  QUIC change, the fix is hosting in Russia or a Russian entry point/CDN, not server config.
 - **⚠ Port checks from the laptop are worthless.** Its VPN/proxy TUN interface (`198.18.0.1`)
   accepts every TCP connection. Check exposure ON the server (`ss -tln`, Docker port mappings).
 - **⚠ "centreal.ru doesn't open from this PC" = Koala Clash, not the server.** The VPN

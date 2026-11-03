@@ -11,9 +11,23 @@
 # Changing them needs only `docker compose ... up -d caddy` (plus a frontend
 # rebuild for the new NEXT_PUBLIC_SITE_URL — see deploy/README.md).
 # No HSTS yet: add it only once HTTPS has been stable for a while.
+#
+# HTTP/3 (QUIC) is OFF (2026-11-04). From Russian ISPs, responses over QUIC to
+# this foreign server were cut after ~0.5-15 KB (Caddy log: 512 B / 6 KB / 15 KB
+# of 57-238 KB photos, 2-12 s), so photos, the avatar and the map did not load.
+# `protocols h1 h2` stops Caddy from listening on UDP 443 and from sending
+# Alt-Svc; `Alt-Svc: clear` below makes browsers that cached h3=":443" (30 days)
+# forget it. Do not re-enable without testing from a Russian ISP.
+{
+	servers {
+		protocols h1 h2
+	}
+}
 
 (site_routes) {
 	encode zstd gzip
+
+	header Alt-Svc "clear"
 
 	# --- Django API -----------------------------------------------------------
 	# Same contract as the Next.js rewrite in frontend/next.config.ts: Django
