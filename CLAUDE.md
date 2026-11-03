@@ -178,7 +178,8 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   `[measured]` refused); fail2ban `sshd` jail from `deploy/fail2ban-centreal.local`; Docker
   logs 10m × 3; journald 200M; unattended-upgrades security only, no automatic reboot; UTC;
   2 GiB swap, swappiness 10. Docker publishes only Caddy's 80/443.
-- **⛔ HTTP/3 (QUIC) is OFF since 2026-11-04 — do not re-enable it.** Symptoms after the move to
+- **⛔ HTTP/3 (QUIC) is OFF since 2026-11-04 — keep it off (it was only part of the cause, see the
+  correction in the next bullet).** Symptoms after the move to
   Vultr: no photos on cards, a slow avatar, no map tiles. The data was fine `[measured]`
   (44/44 photo file references on disk, Caddy serves them in 7 ms, tile proxy 200, OSM
   reachable). Cause `[measured from the Caddy access log]`: a visitor on Rostelecom received
@@ -190,6 +191,27 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   showed this. `[measured]` from this PC (via the Happ tunnel, so not a clean ISP test) TCP
   downloads also froze near 21.5 KB; if users still report broken photos or maps after the
   QUIC change, the fix is hosting in Russia or a Russian entry point/CDN, not server config.
+- **⛔ CORRECTION (2026-11-04, later): photos/avatar/map are blocked by the user's ISP path to
+  Vultr, not by our server and not by MTU.** Turning HTTP/3 off did NOT fix it. Earlier I judged
+  delivery from the Caddy access log; that log's `size`/`duration` only measure bytes written into
+  the kernel send buffer, so "COMPLETE in 77 ms" proved nothing. Use `nsenter -t $(docker inspect -f
+  '{{.State.Pid}}' centreal-caddy-1) -n ss -tin` (host `ss` does not see Docker-published ports) and
+  look at `bytes_acked`, `Send-Q`, `backoff`. `[measured 2026-11-04]` Server side is clean: host and
+  all Docker bridges MTU 1500, ICMP types 3/8/11/12 accepted, DF pings 1472 B pass to 8.8.8.8,
+  1.1.1.1, 77.88.8.8, no TCP retransmit/MTU-probe anomalies for healthy peers. The owner's home
+  connection (Rostelecom, public IP 85.174.197.201 = this PC; behind it also the VPN exit nodes
+  167.71.22.65, 76.164.200.178) freezes after ~22-29 KB: connections sit at `cwnd:1`, `rto:120000`,
+  `bytes_acked` stuck at 28 814 on five different connections. `tcp_mtu_probing=1` shrank the
+  frozen connections' MSS to 1024, 256 and 128 bytes and not one more byte was acknowledged, so it
+  is not an MTU/PMTUD black hole (setting reverted; no MSS clamp or MTU change was made).
+  **Control, same direct connection (`curl --interface <Ethernet IP>`):** Vultr's OWN Frankfurt test
+  file `fra-de-ping.vultr.com/vultr.com.100MB.bin` froze at 15 956 B; Linode Frankfurt, Hetzner and
+  DigitalOcean did not even connect; Cloudflare 1 MB (1.4 s), cdnjs/unpkg (Cloudflare), jsDelivr
+  (Fastly), OVH 10 MB (2.7 s), Selectel and Yandex 40-100 MB all completed. So the ISP filters certain
+  foreign hosting ASNs (Vultr among them). Only fixes outside this server help: Russian hosting, a
+  Russian entry point/CDN, Cloudflare in front, or another foreign provider that passes (OVH did);
+  test any candidate with a large file from the owner's real connection BEFORE migrating. Wrap-up
+  of what the tests showed: other visitors could not be measured (no other active client).
 - **⚠ Port checks from the laptop are worthless.** Its VPN/proxy TUN interface (`198.18.0.1`)
   accepts every TCP connection. Check exposure ON the server (`ss -tln`, Docker port mappings).
 - **⚠ "centreal.ru doesn't open from this PC" = Koala Clash, not the server.** The VPN
