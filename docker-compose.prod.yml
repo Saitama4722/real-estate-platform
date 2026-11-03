@@ -68,6 +68,14 @@ x-django-service: &django-service
   restart: unless-stopped
   logging: *default-logging
   environment: *django-env
+  # Telegram from a Russian server (FirstVDS, Moscow): DNS hands out
+  # 149.154.166.110, which times out there, while 149.154.167.220 answers
+  # (measured 2026-11-04: HTTP 302 in 0.14 s, valid TLS; works from Vultr too).
+  # Pinning keeps lead notifications working without any code change. If the
+  # notifications stop, re-test the address with
+  #   curl --resolve api.telegram.org:443:<ip> https://api.telegram.org/
+  extra_hosts:
+    - "api.telegram.org:149.154.167.220"
   volumes:
     # Used only when MEDIA_STORAGE_BACKEND=local (Caddy serves it read-only).
     - media:/app/media
