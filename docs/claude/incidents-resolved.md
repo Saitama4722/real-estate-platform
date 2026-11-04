@@ -19,7 +19,7 @@ tried.
 | "Backend did not answer within 180s" while Django is running | autoreloader storm from concurrent `next dev` disk load | `environment-and-launcher.md` |
 | Intermittent `OperationalError` / `ECONNRESET` while idle | Postgres connection exhaustion from a duplicate dev stack | `environment-and-launcher.md` |
 | Photos/avatar/JS freeze after ~15-29 KB, map without tiles, only for users in Russia; server logs look clean | Russian ISPs cut traffic from foreign hosting (Vultr Frankfurt); NOT MTU, NOT HTTP/3; the Caddy access log hides it (it only measures buffer writes) | `CLAUDE.md` «Incident 2026-11-02 and the two migrations», `deploy/README.md` §13-§14 |
-| Telegram messages stop after moving to a Moscow server (`urlopen error timed out`) | `api.telegram.org` filtered by TLS server name (SNI) from that host; a pinned IP does not help | `CLAUDE.md` «OPEN PROBLEM», `deploy/README.md` §14 |
+| Telegram messages stop after moving to a Moscow server (`urlopen error timed out`) | `api.telegram.org` is filtered intermittently from that host (TLS server name); a pinned IP helps only sometimes, the celery task retries for ~15 minutes | `CLAUDE.md` «Telegram … INTERMITTENT», `deploy/README.md` §14/§15 |
 | `next build` dies on a different file every run | pCloud filesystem; build in a local-disk mirror | `environment-and-launcher.md` |
 | Dev server dies mid-session, `EPERM .next\trace` | pCloud; restart warm, never delete `.next` | `environment-and-launcher.md` |
 | Claude Code aborts with `0xC0000409` | pCloud filesystem fragility hitting the agent process | `environment-and-launcher.md` |

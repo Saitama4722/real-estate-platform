@@ -129,16 +129,30 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   `backend/.env` by the owner's decision (risk accepted). To rotate: `/revoke` in
   @BotFather, put the new token into `backend/.env` here AND `deploy/.env.prod` on the
   server (`chmod 600`, strip `\r`), `dc up -d backend celery`, test with one throwaway lead.
-- **⛔ OPEN PROBLEM: Telegram notifications do not arrive from the Moscow server.** `[measured
-  2026-11-04]` The hostname `api.telegram.org` is blocked by TLS-name inspection from this host: the
-  handshake with SNI `api.telegram.org` hangs on every Telegram address, while the same address
-  `149.154.167.220` with another SNI completes (cert `*.telegram.org`) and a request with
-  `Host: api.telegram.org` returns 302. It worked at 23:07 UTC on 2026-11-03 (celery "notification
-  sent" in 0.24 s) and stopped by 08:20 UTC on 2026-11-04 (`urlopen error timed out`, celery retries).
-  The `extra_hosts` pin in `docker-compose.prod.yml` therefore no longer helps. Leads are still saved
-  (CRM list and notification bell work); only the Telegram message is lost. No code or config on this
-  server can fix it; options for the owner: an HTTPS proxy outside Russia for celery
-  (`HTTPS_PROXY`, no code change), or another notification channel (code change).
+- **⚠ Telegram from the Moscow server is INTERMITTENT, handled by retries (2026-11-04).** `[measured]`
+  `api.telegram.org` is filtered from this host: 6 of 10 test connections succeeded in 08:31-08:40 UTC
+  (0.14-0.21 s when they work), the rest hang until the 10 s timeout with no TCP connect at all; in the
+  window 08:20-08:23 every attempt failed, and at 23:07 UTC the evening before every attempt worked. A
+  handshake with another SNI on the same address (`149.154.167.220`) completes, so the filter looks at
+  the server name, but its behaviour changes over time. The `extra_hosts` pin in `docker-compose.prod.yml`
+  helps only when `149.154.167.220` happens to be reachable (public resolvers return the worse
+  `149.154.166.110`). **Owner's decision: NO email fallback, NO new mailbox, NO foreign proxy; only a
+  better retry policy.** Implemented in `backend/leads/tasks.py`: `send_lead_telegram_notification`
+  makes up to **8 attempts** (`max_retries=7`, 10 s timeout each) with waits of 15, 30, 60, 120, 210,
+  210, 210 s, ≈15-16 minutes in the worst case (`telegram_retry_delay`). Retried: network errors,
+  timeouts, HTTP 5xx and 429; not retried: other 4xx (bad token/chat) and unexpected errors. **When
+  all attempts fail the task logs ONE error line** `TELEGRAM_NOTIFICATION_FAILED lead_id=… reason=…
+  attempts=… detail=…` (reasons: `retries_exhausted`, `permanent_http_<code>`, `unexpected_error`);
+  find them with `docker compose logs celery | grep TELEGRAM_NOTIFICATION_FAILED`; the bot token is
+  scrubbed from every log line. Saving a lead never depends on Telegram: the view enqueues the task
+  after commit through `enqueue_lead_telegram_notification`, which swallows a dead broker and logs
+  `TELEGRAM_NOTIFICATION_ENQUEUE_FAILED`. Leads are always visible in the CRM (list and bell). Limits:
+  a response lost after Telegram accepted the message can produce a duplicate message; pending retries
+  live in Redis, which has no persistence, so a Redis restart drops them; a lead whose notification
+  failed finally is only in the CRM. **Backup alerts do NOT share this code**: `deploy/db-backup.sh`
+  sends one curl and has no retries (a failed backup alert can be lost). Tests:
+  `backend/leads/tests_telegram_retry.py` (20 tests, no network; run `python manage.py test
+  leads.tests_telegram_retry` with this PC's venv `%LOCALAPPDATA%\Centreal\venv`, created 2026-11-04).
 - **Secret rotation rule:** every secret was generated on its server (`DJANGO_SECRET_KEY`,
   `POSTGRES_PASSWORD`). Never copy a secret from a machine that may be compromised; after any suspected
   leak, regenerate and restart. (Exception, accepted by the owner: the Telegram token.)
@@ -211,7 +225,7 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   --filter until=…`. Weekly cron `/etc/cron.d/centreal-docker-hygiene` (Sunday 02:00 UTC), README §8.
 - **Database backups, `deploy/README.md` §9.** Daily 00:30 UTC `centreal-db-backup.sh` →
   `/root/backups/real_estate_db-YYYY-MM-DD.dump` (14 daily + 8 Sunday, verified with `pg_restore --list`,
-  Telegram alert on failure: currently blocked too, see the open problem). `[measured 2026-11-04]` 291 720 B,
+  Telegram alert on failure: a single curl with no retries, so it can be lost while Telegram is flaky). `[measured 2026-11-04]` 291 720 B,
   507 TOC entries; `deploy/db-restore-test.sh`: all 7 counts equal, temporary DB dropped.
   - **Off-site copy:** `scripts\pull_db_backup.ps1` pulls the newest dump (keeps 8) and the media
     directory (add-only) into `P:\pCloud\work\Centreal_db\` from 168.113.186.160, directly via the Ethernet

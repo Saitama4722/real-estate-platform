@@ -187,12 +187,14 @@ class PublicLeadViewSet(mixins.CreateModelMixin, viewsets.GenericViewSet):
         )
         # Notify the Telegram group — only after the DB transaction commits, so
         # the task never runs against a rolled-back lead. A failed send is
-        # swallowed inside the task and never affects lead creation.
-        from leads.tasks import send_lead_telegram_notification
+        # swallowed inside the task (it retries for ~15 minutes, then logs
+        # TELEGRAM_NOTIFICATION_FAILED), and a dead broker is swallowed by the
+        # enqueue helper: neither can affect lead creation or its HTTP response.
+        from leads.tasks import enqueue_lead_telegram_notification
 
         lead_id = lead.pk
         transaction.on_commit(
-            lambda: send_lead_telegram_notification.delay(lead_id)
+            lambda: enqueue_lead_telegram_notification(lead_id)
         )
         # Колокольчик CRM — тоже после коммита. Свободная заявка уходит всем
         # активным риэлторам, заявка по объекту/риэлтору — только ему.

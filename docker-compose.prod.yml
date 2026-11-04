@@ -70,10 +70,10 @@ x-django-service: &django-service
   environment: *django-env
   # Telegram from a Russian server (FirstVDS, Moscow): DNS hands out
   # 149.154.166.110, which timed out there, while 149.154.167.220 answered at
-  # 23:07 UTC on 2026-11-03 (HTTP 302 in 0.14 s). WARNING: by 08:20 UTC on 2026-11-04
-  # even that address hangs: Telegram is filtered by TLS server name (SNI) from this
-  # host, so this pin no longer helps (see CLAUDE.md, OPEN PROBLEM). Kept because it
-  # is harmless and works if the filtering is lifted. Re-test with
+  # 23:07 UTC on 2026-11-03 (HTTP 302 in 0.14 s). WARNING: from this host Telegram is
+  # filtered intermittently (about 60 % of connections worked on 2026-11-04, the rest
+  # time out), so this pin helps only sometimes; the celery task compensates with 8
+  # attempts over ~15 minutes (see CLAUDE.md, Telegram INTERMITTENT). Re-test with
   #   curl --resolve api.telegram.org:443:<ip> https://api.telegram.org/
   extra_hosts:
     - "api.telegram.org:149.154.167.220"
