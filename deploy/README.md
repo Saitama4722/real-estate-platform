@@ -1,15 +1,23 @@
-# Centreal — развёртывание на сервере Vultr
+# Centreal — развёртывание на сервере FirstVDS (Москва)
 
-Сервер: **Vultr, Франкфурт (DE)**, метка `centreal-prod`, Ubuntu 24.04, 2 vCPU / 4 ГБ /
-80 ГБ SSD, Docker 29, Compose v5, IP `136.244.89.242`. Автоматические бэкапы Vultr
-включены, но это **второй слой**, а не единственный: основной способ — ежедневный дамп
-на сервере плюс копия на рабочем компьютере (§9).
+Сервер: **FirstVDS (fvds.ru), Москва**, `daitama.fvds.ru`, Ubuntu 24.04, 2 vCPU / 4 ГБ /
+60 ГБ NVMe, Docker 29, Compose v5, IP `168.113.186.160`. С 2026-11-04 боевой сайт живет
+здесь. Прежний сервер Vultr (Франкфурт, `136.244.89.242`) остается запасным и источником
+данных до тех пор, пока владелец его не выключит.
+
+> ⛔ **Почему не Vultr и вообще не зарубежный хостинг (2026-11-04).** Российские провайдеры
+> режут трафик от части зарубежных хостингов: большие ответы замерзали после 15-25 КБ (фото,
+> аватар, JS и карта не грузились). Контроль: официальный тестовый файл самого Vultr замерз так
+> же, Cloudflare, OVH, Selectel и Яндекс скачались целиком. Это не MTU и не HTTP/3. Подробности
+> и измерения: §13. Московский сервер отдает те же файлы целиком (237 897 Б за 0,25 с по прямому
+> каналу Ростелекома). **Не возвращать сайт на зарубежный хостинг, не проверив с российских
+> провайдеров большим файлом.**
 
 > ⛔ **Инцидент 2026-11-02.** Прежний VPS на Beget (`217.114.1.193`) уничтожен в ходе
 > кибератаки вместе с базой и резервными копиями, которые лежали на том же сервере.
 > Он считается потерянным и скомпрометированным: к нему не подключаться и ничего с него
-> не переносить. Все секреты на новом сервере сгенерированы заново. Правило: **резервные
-> копии не должны жить только на сервере с данными** (§9, внешняя копия).
+> не переносить. Все секреты сгенерированы заново (кроме токена Telegram, см. CLAUDE.md).
+> Правило: **резервные копии не должны жить только на сервере с данными** (§9, внешняя копия).
 
 > ⛔ Docker запускается **только на сервере**. На рабочих компьютерах с Windows
 > Docker не используется — ни сборка, ни проверки.
@@ -22,12 +30,12 @@
 
 ```bash
 # на рабочем компьютере (ветка design-system-audit, в main не сливать)
-git push vultr design-system-audit
+git push ru design-system-audit
 # на сервере
 cd /opt/centreal && git pull --ff-only && dc up -d --build
 ```
 
-Remote `vultr` = `root@136.244.89.242:/opt/centreal.git`. Пуш в `origin` (GitHub) —
+Remote `ru` = `root@168.113.186.160:/opt/centreal.git` (старый remote `vultr` = `root@136.244.89.242:/opt/centreal.git`, запасной сервер, туда больше не пушим). Пуш в `origin` (GitHub) —
 по возможности, на деплой он не влияет.
 
 ## Что запускается
@@ -49,7 +57,7 @@ Remote `vultr` = `root@136.244.89.242:/opt/centreal.git`. Пуш в `origin` (Gi
 
 ## 1. Подготовка сервера (один раз; выполнено 2026-11-03)
 
-Подключиться: `ssh root@136.244.89.242`. Вход по SSH только по ключу (пароль отключен).
+Подключиться: `ssh root@168.113.186.160`. Вход по SSH только по ключу (пароль отключен). С этого ПК SSH идет НАПРЯМУЮ через физический адаптер (`ssh -b <IP Ethernet>`), а не через VPN-туннель Happ: через туннель бывают таймауты на обмене баннерами. Для сервера важен именно прямой IP: он в `ignoreip` fail2ban.
 Ключ рабочего компьютера: `C:\Users\balas\.ssh\id_ed25519` (комментарий
 `balas@DESKTOP-5KB2LCM`). Отпечаток ключа сервера (ED25519):
 `SHA256:7wflDeMAdKEvKaYo/R8GWWeUTlTnJ52fEbGiDiBnegU`.
@@ -60,8 +68,8 @@ Remote `vultr` = `root@136.244.89.242:/opt/centreal.git`. Пуш в `origin` (Gi
    Docker), `git`, `fail2ban`, `ufw`, `unattended-upgrades`, `curl`, `jq`, `cron`.
    `postgresql-client` не ставится: восстановление идет внутри контейнера `db`.
 2. Часовой пояс UTC (cron в этом файле указан в UTC). Своп 2 ГБ: `/swapfile` в `fstab`,
-   `vm.swappiness=10` (`/etc/sysctl.d/99-centreal-swap.conf`). ⚠ Образ Vultr приходит с
-   готовым свопом ~8 ГБ, его пересоздали на 2 ГБ.
+   `vm.swappiness=10` (`/etc/sysctl.d/99-centreal-swap.conf`). ⚠ Образ Vultr приходил с
+   готовым свопом ~8 ГБ (пересоздан на 2 ГБ), образ FirstVDS идет с zram 1,9 ГБ (оставлен), файл 2 ГБ добавлен.
 3. Файрвол (правило для SSH добавляется ДО включения):
 4. SSH: файл `/etc/ssh/sshd_config.d/00-centreal.conf` (имя `00-`, потому что sshd берет
    первое значение, а `50-cloud-init.conf` включает пароли):
@@ -94,7 +102,7 @@ ufw status
 ```bash
 cd /opt
 git init --bare -b design-system-audit /opt/centreal.git     # один раз
-# с рабочего компьютера: git push vultr design-system-audit
+# с рабочего компьютера: git push ru design-system-audit
 git clone -b design-system-audit /opt/centreal.git centreal
 cd /opt/centreal
 mkdir -p deploy/backups
@@ -131,7 +139,7 @@ alias dc='docker compose -f /opt/centreal/docker-compose.prod.yml --env-file /op
    «Each machine has its OWN PostgreSQL».
 2. Скопировать его на сервер:
    ```bash
-   scp real_estate_db.dump root@136.244.89.242:/opt/centreal/deploy/backups/
+   scp real_estate_db.dump root@168.113.186.160:/opt/centreal/deploy/backups/
    ```
 3. На сервере запустить только базу и восстановить дамп:
    ```bash
@@ -182,11 +190,11 @@ dc up -d --build
 
 ```bash
 dc ps                      # все сервисы running, backend — healthy
-curl -I http://136.244.89.242/
-curl -I http://136.244.89.242/admin/login/
+curl -I http://168.113.186.160/
+curl -I http://168.113.186.160/admin/login/
 ```
 
-Открыть в браузере `http://136.244.89.242`.
+Открыть в браузере `http://168.113.186.160`.
 
 > Если главная сразу после первой сборки показывает пустые блоки — подождать
 > 1–2 минуты и обновить. Во время сборки образа сайт не может обратиться к API, поэтому
@@ -230,15 +238,15 @@ dc exec -T db pg_dump -U postgres -Fc real_estate_db > deploy/backups/real_estat
 
 ## 6. Переход на домен centreal.ru
 
-1. У регистратора создать A-запись `centreal.ru` → `136.244.89.242` и для `www`
+1. У регистратора создать A-запись `centreal.ru` → `168.113.186.160` и для `www`
    A-запись или CNAME на `centreal.ru`. Дождаться, пока `dig +short centreal.ru @8.8.8.8`
    покажет этот IP. AAAA-записей быть не должно (иначе Let's Encrypt пойдёт по IPv6).
 2. В `deploy/.env.prod` изменить (без кавычек):
    ```
    SITE_ADDRESS=centreal.ru, www.centreal.ru
    CANONICAL_HOST=centreal.ru
-   PUBLIC_IP=136.244.89.242
-   DJANGO_ALLOWED_HOSTS=centreal.ru,www.centreal.ru,136.244.89.242,backend,localhost
+   PUBLIC_IP=168.113.186.160
+   DJANGO_ALLOWED_HOSTS=centreal.ru,www.centreal.ru,168.113.186.160,backend,localhost
    CSRF_TRUSTED_ORIGINS=https://centreal.ru,https://www.centreal.ru
    CORS_ALLOWED_ORIGINS=https://centreal.ru,https://www.centreal.ru
    SITE_URL=https://centreal.ru
@@ -253,13 +261,13 @@ dc exec -T db pg_dump -U postgres -Fc real_estate_db > deploy/backups/real_estat
 4. Caddy сам получит сертификаты Let's Encrypt (это видно в `dc logs caddy`) и
    начнёт перенаправлять HTTP на HTTPS. Дальше:
    - `www.centreal.ru` → 301 на `https://centreal.ru` (тот же путь);
-   - `http://136.244.89.242` → 301 на `https://centreal.ru`;
+   - `http://168.113.186.160` → 301 на `https://centreal.ru`;
    - cookie сессии и CSRF становятся `Secure` сами, потому что `SITE_URL` начинается
      с `https://` (`backend/config/settings.py`).
 5. HSTS пока не включён. Включать, только когда HTTPS поработает без проблем.
 
 Вернуться к режиму «только IP»: `SITE_ADDRESS=:80`, `CANONICAL_HOST=` и `PUBLIC_IP=`
-пустые, адреса снова `http://136.244.89.242` (как в `.env.prod.example`), затем шаг 3.
+пустые, адреса снова `http://168.113.186.160` (как в `.env.prod.example`), затем шаг 3.
 
 ## 7. Полезное
 
@@ -390,7 +398,7 @@ $prn = New-ScheduledTaskPrincipal -UserId "$env:USERDOMAIN\$env:USERNAME" -Logon
 Register-ScheduledTask -TaskName 'Centreal DB pull' -Action $act -Trigger $trg -Settings $set -Principal $prn -Force
 ```
 
-Автоматические бэкапы Vultr включены, но это **второй слой**: они снимают образ диска
+Автоматические бэкапы провайдера (если включены) — **второй слой**: они снимают образ диска
 целиком и восстанавливаются только как новый диск. Основа остаётся ежедневный дамп плюс
 эта внешняя копия.
 
@@ -441,7 +449,7 @@ NEW=laptop_real_estate_db.dump        # имя файла, уже лежащег
 6. **Фото из нового источника без удаления существующих** (`--skip-old-files`: уже лежащее
    не перезаписывается и не удаляется). С компьютера:
    ```
-   tar -C <папка media> -cf - . | ssh root@136.244.89.242 "cd /var/lib/docker/volumes/centreal_media/_data && tar -xf - --no-same-owner --skip-old-files"
+   tar -C <папка media> -cf - . | ssh root@168.113.186.160 "cd /var/lib/docker/volumes/centreal_media/_data && tar -xf - --no-same-owner --skip-old-files"
    ```
    Проверить, что у каждой строки с фото есть файл (скрипт проверки: цикл по всем
    `FileField` через `manage.py shell`, как при первом восстановлении 2026-11-04).
@@ -451,7 +459,7 @@ NEW=laptop_real_estate_db.dump        # имя файла, уже лежащег
    суперпользователи и сотрудники теряют права, пароль риэлторов делается
    неиспользуемым, `daitama@yandex.ru` отключается.
 8. **Вернуть выгруженные заявки** (если были) через CRM или `psql \copy ... from`.
-9. **Проверить:** `curl -sk --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/api/properties/`,
+9. **Проверить:** `curl -sk --resolve centreal.ru:443:168.113.186.160 https://centreal.ru/api/properties/`,
    `bash deploy/db-restore-test.sh`, число объектов в кабинете, главная и страница объекта.
 
 ## 9b. Режим «до переключения DNS» (тестовый TLS) — использовался до 2026-11-04
@@ -469,7 +477,7 @@ NEW=laptop_real_estate_db.dump        # имя файла, уже лежащег
 # запуск в тестовом режиме (так сервер работает до переключения)
 docker compose -f docker-compose.prod.yml -f docker-compose.predns.yml --env-file deploy/.env.prod up -d
 # проверка (браузер и curl видят самоподписанный сертификат, поэтому -k)
-curl -sk --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/api/properties/
+curl -sk --resolve centreal.ru:443:168.113.186.160 https://centreal.ru/api/properties/
 ```
 
 **Переключение (после смены A-записи):** убрать тестовый файл и перезапустить только
@@ -500,7 +508,7 @@ fail2ban-client set sshd unbanip 1.2.3.4    # разбанить один адр
 iptables -S | grep f2b                      # правило должно содержать --dports 22
 ```
 
-Если забанили вас самих и SSH недоступен — веб-консоль Vultr (View Console):
+Если забанили вас самих и SSH недоступен — консоль в панели хостера (FirstVDS):
 `fail2ban-client set sshd unbanip ВАШ_IP` (или `fail2ban-client unban --all`).
 
 Снаружи забрать свежую копию базы на компьютер: `scripts\pull_db_backup.ps1`
@@ -508,7 +516,7 @@ iptables -S | grep f2b                      # правило должно сод
 
 ## 11. Кэширование в браузере (2026-10-26)
 
-Проверено `curl -sI` с сервера (`--resolve centreal.ru:443:136.244.89.242`):
+Проверено `curl -sI` с сервера (`--resolve centreal.ru:443:168.113.186.160`):
 
 | Что | Cache-Control | Кто отдает |
 | --- | --- | --- |
@@ -574,7 +582,7 @@ $DC exec -T caddy caddy reload --config /tmp/Caddyfile --adapter caddyfile
 Проверить:
 
 ```
-curl -sI --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/tiles/10/618/357.png | grep -iE "HTTP|x-tile-cache|cache-control"
+curl -sI --resolve centreal.ru:443:168.113.186.160 https://centreal.ru/tiles/10/618/357.png | grep -iE "HTTP|x-tile-cache|cache-control"
 $DC logs --tail=20 tiles      # строки вида "... 200 32743 cache=HIT up=- 0.000s"
 $DC exec -T tiles du -sh /var/cache/nginx/tiles </dev/null
 ```
@@ -628,7 +636,7 @@ HTTP/3 (QUIC) обрывками: `photo_2_medium.jpg` (57 172 Б) отправ�
 Проверка:
 
 ```bash
-curl -sI --resolve centreal.ru:443:136.244.89.242 https://centreal.ru/ | grep -i alt-svc   # пусто или "clear"
+curl -sI --resolve centreal.ru:443:168.113.186.160 https://centreal.ru/ | grep -i alt-svc   # пусто или "clear"
 ss -ulnp | grep ':443'                                                                    # пусто
 docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod logs --since 10m caddy | grep http.log.access
 ```
@@ -660,3 +668,91 @@ docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod logs --sin
 настройками это не лечится. Остаются: российский хостинг, российский входной узел или CDN,
 Cloudflare перед сайтом, либо другой зарубежный провайдер (OVH пропускался). Перед любым
 переездом проверить кандидата большим файлом с реального канала владельца.
+
+## 14. Переезд на FirstVDS (Москва), 2026-11-04
+
+Причина переезда: §13 (зарубежный хостинг режется российскими провайдерами). Сервер:
+FirstVDS (fvds.ru), `daitama.fvds.ru`, IP `168.113.186.160`, Ubuntu 24.04.5, 2 vCPU / 4 ГБ /
+60 ГБ NVMe. Сделано ровно как для Vultr (§1-§12), плюс то, что специфично для этого хостера.
+
+**Панель ispmanager 6 lite (поставлена провайдером) удалена целиком.** Она держала порты 21,
+25, 53, 80, 110, 143, 465, 587, 993, 995, 1500, 1501, 3306, 8080 и конфликтовала бы с Caddy.
+Снесено 141 пакет (ispmanager, coremanager, nginx, apache2, PHP 5.6/7.4/8.x, exim4, dovecot,
+bind9, MySQL, proftpd, roundcube, phpMyAdmin, awstats, opendkim). Нюансы:
+
+- Панель сама восстанавливает пакеты: ее задание `pkgupgrade.sh coremanager` переустанавливало
+  MySQL во время очистки. Сначала убить `ispmgr-*.scope` и процессы `pkgupgrade.sh` / `mgr5`, потом
+  удалять пакеты. `postrm` пакетов панели читает файлы из `/usr/local/mgr5`, поэтому при ошибках
+  удалить эти скрипты в `/var/lib/dpkg/info/` и вызвать `dpkg --purge --force-all`.
+- Не запускать `apt autoremove`: он считает `fail2ban` лишним (тот был зависимостью панели).
+  `fail2ban`, `ufw`, `git`, `curl`, `bind9-dnsutils` помечены `apt-mark manual`.
+- Убрать хвосты: crontab root (17 заданий `mgr5`), `/etc/network/if-up.d/ispmgrfw` (поднимал бы
+  firewall панели при каждом подъеме сети), репозитории `download.ispmanager.com` и ключ
+  подписи, цепочки iptables `ispmgr_*`, `/root/ISPmanager-final.txt` (доступ к панели, был
+  читаем всеми) и `/root/.my.cnf` (пароль MySQL root).
+- Из `authorized_keys` удален ключ поддержки провайдера `supportAccessKey`, остался ключ
+  владельца `balas@DESKTOP-5KB2LCM`. Вход по паролю отключен (`00-centreal.conf`).
+- У образа выключен `ufw.service`: после перезагрузки сервер поднялся бы без firewall.
+  `ufw --force enable` этого не исправляет, нужен `systemctl enable --now ufw`.
+- Часовой пояс образа МСК, переведен на UTC (cron в этом файле указан в UTC).
+- Пакеты Ubuntu идут с зеркала провайдера `mirror.hoztnode.net` по HTTP (подписи apt проверяются).
+
+**Telegram из России.** С московского сервера `api.telegram.org` по адресу из DNS
+(149.154.166.110) недоступен (таймаут), а `149.154.167.220` отвечает (HTTP 302 за 0,14 с,
+валидный TLS; с Vultr тоже работает). Поэтому:
+
+- `docker-compose.prod.yml`: `extra_hosts: "api.telegram.org:149.154.167.220"` у `backend`,
+  `celery`, `celery-beat` (из-за этого в коде ничего не менялось);
+- на хосте строка `149.154.167.220 api.telegram.org` в `/etc/hosts`: ее использует
+  `db-backup.sh` для уведомления об ошибке.
+- ⚠ **Через несколько часов (к 08:20 UTC 2026-11-04) и этот адрес перестал работать**: с московского
+  сервера Telegram режется по имени сервера в TLS (SNI). Рукопожатие с `api.telegram.org` на любом
+  адресе Telegram зависает, а с тем же `149.154.167.220` и другим именем проходит (сертификат
+  `*.telegram.org`), запрос с `Host: api.telegram.org` возвращает 302. Привязка IP больше не помогает,
+  в коде и настройках сервера это не лечится. Заявки при этом сохраняются (список в CRM и колокольчик
+  работают), теряется только сообщение в Telegram; celery повторяет отправку и сдается. Варианты:
+  HTTPS-прокси вне России для celery (`HTTPS_PROXY`, без правки кода) или другой канал уведомлений.
+- Проверка: `curl --resolve api.telegram.org:443:149.154.167.220 https://api.telegram.org/` (код 302,
+  если фильтр снят).
+
+**Репозиторий и деплой.** Голый репозиторий `/opt/centreal.git`, remote `ru`
+(`root@168.113.186.160:/opt/centreal.git`). Деплой: `git push ru design-system-audit`, на
+сервере `cd /opt/centreal && git pull --ff-only && dc up -d --build`. В `main` не вливать.
+
+**Перенос данных (повторяемая процедура).** С работающего сервера-источника:
+
+```bash
+# БД: дамп потоком, на источнике файлы не создаются
+ssh <источник> 'docker exec centreal-db-1 pg_dump -U postgres -Fc real_estate_db' > dump
+# контрольная сумма и счетчики таблиц сверить на обеих сторонах, затем на новом сервере:
+dc stop backend celery celery-beat frontend
+dc exec -T db pg_restore -U postgres -d real_estate_db --clean --if-exists --no-owner /backups/<dump>
+# фото: tar в формате pax (кириллица в именах), сверка манифеста SHA-256 по обеим сторонам
+ssh <источник> 'cd /var/lib/docker/volumes/centreal_media/_data && tar --format=pax --pax-option=hdrcharset=UTF-8 -cf - .'   | ssh <новый> 'cd /var/lib/docker/volumes/centreal_media/_data && tar -xf - --no-same-owner --skip-old-files'
+```
+
+Сравнение «данные совпадают» делать по `pg_dump -Fp --no-owner` без строк `setval` и без строки
+`estrict` (это случайный токен каждого дампа и счетчики последовательностей, они у серверов
+различаются из-за тестовых заявок). 2026-11-04 перед переключением DNS данные на Vultr и на новом
+сервере совпали полностью (3 объекта, 3 пользователя, 7 заявок, 487 файлов, манифест SHA-256
+идентичен), поэтому повторное восстановление не понадобилось.
+
+**Внешняя копия на ПК.** `scripts\pull_db_backup.ps1` тянет с `168.113.186.160`, SSH идет через
+адаптер Ethernet напрямую (`-o BindAddress=<IP Ethernet>`). Старые дампы Vultr и рабочего стола
+лежат рядом под именами, не попадающими под ротацию (`vultr-*.dump`, `*-desktop.dump`).
+
+**Переключение DNS и выпуск сертификатов (2026-11-04).** Зона REG.RU переиздана в 06:12 UTC,
+через несколько часов после правки друга: опрос `ns1`/`ns2` каждые 5 минут в течение 2 часов
+показывал старый адрес, а при повторной проверке в 08:18 UTC `ns1`, `ns2`, 8.8.8.8, 1.1.1.1 и
+77.88.8.8 вернули `168.113.186.160` (TTL в ответе 86400, а не 300). Порядок: проверить `dig @ns1.reg.ru`
+и `@ns2.reg.ru`, сверить данные с Vultr (счетчики и хеш содержимого дампа без `setval` и `estrict`,
+манифест медиа), затем `docker compose -f docker-compose.prod.yml --env-file deploy/.env.prod up -d caddy`
+(без `docker-compose.predns.yml`). Let's Encrypt выдал оба сертификата с первой попытки за ~9 секунд
+(`centreal.ru`, `www.centreal.ru`, издатель YE2, до 2027-02-02).
+
+Проверка без `-k`, с реальным DNS: `/`, `/catalog`, `/articles`, `/api/properties/`, `/admin/login/`,
+страницы объектов, тайл: 200; фото целиком (57 172, 142 877, 237 897 Б, аватар 16 296 Б, PNG 2 099 739 Б,
+размеры совпали с файлами на диске); `www` 301, `http` 308, `http://IP` 301; `alt-svc: clear`; UDP 443
+не слушается; HSTS не включен (решение владельца). С домашнего канала владельца (Ростелеком, прямое
+подключение и через туннель) фото 237 897 Б приходит целиком, с Vultr оно замерзало на ~21 КБ.
+Тестовая заявка №176 создана через публичный сайт и удалена ровно по id (заявок снова 7, max id 13).

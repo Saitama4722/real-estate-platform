@@ -6,9 +6,9 @@
 # only tcp/22 from a banned address. Never switch it to an *allports* action:
 # a realtor's office IP that mistyped an SSH password would lose the CRM.
 [DEFAULT]
-# Owner's networks: never banned. 5.180.243.152 = the laptop's current
-# public IP (2026-10-18). Add others here, space-separated.
-ignoreip = 127.0.0.1/8 ::1 5.180.243.152
+# Owner's networks: never banned. 85.174.197.201 = the owner's home IP
+# (Rostelecom, measured 2026-11-04; was 5.180.243.152 on 2026-10-18). Add others here, space-separated.
+ignoreip = 127.0.0.1/8 ::1 85.174.197.201
 
 [sshd]
 enabled  = true

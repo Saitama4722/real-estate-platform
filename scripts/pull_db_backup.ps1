@@ -29,13 +29,23 @@ $ErrorActionPreference = "Stop"
 # otherwise mangled the names (seen 2026-11-04).
 [Console]::OutputEncoding = [System.Text.Encoding]::UTF8
 $OutputEncoding = [System.Text.Encoding]::UTF8
-$ServerHost  = "136.244.89.242"
+# Production moved to FirstVDS (Moscow) on 2026-11-04 because Russian ISPs cut large
+# responses from the Vultr server in Frankfurt. Old dumps pulled from Vultr stay in
+# the folder under names that do not match the rotation pattern.
+$ServerHost  = "168.113.186.160"
 $Server      = "root@$ServerHost"
 $Dest        = "P:\pCloud\work\Centreal_db"
 $MediaDest   = Join-Path $Dest "media"
 $MediaRemote = "/var/lib/docker/volumes/centreal_media/_data"
 $Keep        = 8
 $SshOpts     = @("-o", "BatchMode=yes", "-o", "ConnectTimeout=10")
+# Use the physical Ethernet adapter's address as the source when it exists: this PC
+# routes everything through the Happ VPN tunnel by default, and SSH through the
+# tunnel timed out during the banner exchange now and then (2026-11-04). Direct is
+# faster and the server sees the real home IP (the one in fail2ban's ignoreip).
+$bind = (Get-NetIPAddress -InterfaceAlias "Ethernet" -AddressFamily IPv4 -ErrorAction SilentlyContinue |
+         Where-Object { $_.IPAddress -notlike "169.254.*" } | Select-Object -First 1).IPAddress
+if ($bind) { $SshOpts += @("-o", "BindAddress=$bind") }
 $Log         = Join-Path $Dest "pull.log"
 
 function Write-Log([string]$msg) {

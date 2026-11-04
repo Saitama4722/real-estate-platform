@@ -42,15 +42,15 @@ not a dependency here). Any claim resting on "the Tailwind CLI probe" is folklor
   because some Russian networks cannot reach OSM directly (grey map). Keep
   «© OpenStreetMap contributors» on every map. Details and cache clearing:
   `deploy/README.md` §12, `docs/claude/address-and-geo.md`.
-- **Production:** a Vultr VPS (Frankfurt, `136.244.89.242`) via Docker, built 2026-11-03
-  after the Beget VPS was destroyed on 2026-11-02. **https://centreal.ru is live on it since
-  2026-11-04** (see «Production deploy» below). Railway is no longer used.
+- **Production:** a FirstVDS VPS in Moscow (`168.113.186.160`) via Docker, **live at https://centreal.ru since
+  2026-11-04**. History: Beget (destroyed 2026-11-02) → Vultr Frankfurt (2026-11-03, abandoned: Russian
+  ISPs cut foreign hosting) → FirstVDS. Railway is no longer used. See «Production deploy» below.
 - **⛔ Docker is NEVER run on the Windows dev machines** (no `docker build`, no
   `docker compose`, not even to "just check"). Production images are built
   and checked **only on the VPS**. Locally you may only validate the files
   (YAML well-formed, referenced paths exist).
 
-### Production deploy (Vultr VPS) — `deploy/README.md`
+### Production deploy (FirstVDS, Moscow) — `deploy/README.md`
 
 `docker-compose.prod.yml` (repo root) with these services:
 - caddy, the only service with ports 80/443 (`deploy/Caddyfile`, site
@@ -96,161 +96,132 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   tests, set `LEADS_NOTIFICATIONS_ENABLED=False`, `up -d celery`, test, set it
   back, and check for real leads created in that window.
 
-#### ⛔ Incident 2026-11-02 and the migration to Vultr (2026-11-03/04)
+#### ⛔ Incident 2026-11-02 and the two migrations (Beget → Vultr → FirstVDS Moscow)
 
 - **The Beget VPS (217.114.1.193) was destroyed in a cyberattack on 2026-11-02**, with
   its database and the only backups, which lived on the same server. It is **lost and
   untrusted**: never connect to it, never reuse anything from it. Rule that came out of
   it: **backups must never live only on the server that holds the data** (below).
+- **Vultr (Frankfurt, 136.244.89.242) was built 2026-11-03 and abandoned 2026-11-04: Russian ISPs cut
+  traffic from foreign hosting.** Photos, avatars, JS and the map froze after ~15-29 KB.
+  `[measured]` Server side was clean (MTU 1500 everywhere, ICMP allowed, no retransmit anomalies);
+  `tcp_mtu_probing=1` shrank frozen connections to 128-byte segments and not one more byte was
+  acknowledged, so it is not MTU; turning HTTP/3 off did not help. Control from the owner's direct
+  Rostelecom connection: Vultr's OWN Frankfurt test file froze at 15 956 B; Linode, Hetzner,
+  DigitalOcean did not connect; Cloudflare, jsDelivr, OVH, Selectel, Yandex completed. **Lesson:
+  judge delivery with `nsenter -t $(docker inspect -f '{{.State.Pid}}' centreal-caddy-1) -n ss -tin`
+  (`bytes_acked`, `Send-Q`, `backoff`), never with the Caddy access log: its `size`/`duration` only
+  measure writes into the kernel send buffer.** Never move the site back to a foreign host without
+  downloading a large file from a Russian ISP first, and **never re-enable HTTP/3 unless tested from
+  Russian mobile ISPs** (`deploy/README.md` §13). The Vultr server still runs untouched as a fallback
+  and data source until the owner powers it off; its git remote is `vultr`.
 - **GitHub is unreliable from Russia, and this PC's SSH key is not registered there.**
-  Deploys therefore do NOT depend on it: `git push vultr design-system-audit` (remote
-  `vultr` = `root@136.244.89.242:/opt/centreal.git`), then on the server
+  Deploys therefore do NOT depend on it: `git push ru design-system-audit` (remote `ru` =
+  `root@168.113.186.160:/opt/centreal.git`), then on the server
   `cd /opt/centreal && git pull --ff-only && dc up -d --build`. Pushing to `origin` is
   best-effort only. Never merge `design-system-audit` into `main`.
-- **Data on the new server is the desktop's DB as of 2026-09-01** (the laptop, which
-  likely has newer data, was unreachable). **Missing versus the old production:** everything
-  created 2026-09-01 … 2026-11-02 (site leads, CRM objects and photos, new users). The
-  later replacement procedure is `deploy/README.md` §9a (written and tested in parts,
-  never run on the live DB).
+- **Data on the server is the desktop's DB as of 2026-09-01** (the laptop, which likely has newer data,
+  was unreachable). **Missing versus the old Beget production:** everything created 2026-09-01 …
+  2026-11-02 (site leads, CRM objects and photos, new users, e.g. the house on ul. Aivazovskogo 41).
+  Replacement procedure: `deploy/README.md` §9a (written and tested in parts, never run on the live DB).
 - **⏳ TODO (pending): rotate the Telegram bot token (it lived on the Beget server compromised on 2026-11-02).**
-  The new server reuses the old `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` from the local
+  The server reuses the old `TELEGRAM_BOT_TOKEN` / `TELEGRAM_CHAT_ID` from the local
   `backend/.env` by the owner's decision (risk accepted). To rotate: `/revoke` in
   @BotFather, put the new token into `backend/.env` here AND `deploy/.env.prod` on the
   server (`chmod 600`, strip `\r`), `dc up -d backend celery`, test with one throwaway lead.
-- **Secret rotation rule:** every secret on the new server was generated there
-  (`DJANGO_SECRET_KEY`, `POSTGRES_PASSWORD`). Never copy a secret from a machine that may
-  be compromised; after any suspected leak, regenerate and restart.
+- **⛔ OPEN PROBLEM: Telegram notifications do not arrive from the Moscow server.** `[measured
+  2026-11-04]` The hostname `api.telegram.org` is blocked by TLS-name inspection from this host: the
+  handshake with SNI `api.telegram.org` hangs on every Telegram address, while the same address
+  `149.154.167.220` with another SNI completes (cert `*.telegram.org`) and a request with
+  `Host: api.telegram.org` returns 302. It worked at 23:07 UTC on 2026-11-03 (celery "notification
+  sent" in 0.24 s) and stopped by 08:20 UTC on 2026-11-04 (`urlopen error timed out`, celery retries).
+  The `extra_hosts` pin in `docker-compose.prod.yml` therefore no longer helps. Leads are still saved
+  (CRM list and notification bell work); only the Telegram message is lost. No code or config on this
+  server can fix it; options for the owner: an HTTPS proxy outside Russia for celery
+  (`HTTPS_PROXY`, no code change), or another notification channel (code change).
+- **Secret rotation rule:** every secret was generated on its server (`DJANGO_SECRET_KEY`,
+  `POSTGRES_PASSWORD`). Never copy a secret from a machine that may be compromised; after any suspected
+  leak, regenerate and restart. (Exception, accepted by the owner: the Telegram token.)
 
-#### Current server state (Vultr, built 2026-11-03)
+#### Current server state (FirstVDS Moscow, live since 2026-11-04)
 
-- **Server:** Vultr Frankfurt, label `centreal-prod`, **`136.244.89.242`**, Ubuntu 24.04,
-  2 vCPU / 3.8 GiB / 75 GB disk, Docker 29, Compose v5. Vultr automatic backups are ON
-  (a second layer, not the only one). Repo at **`/opt/centreal`**, branch
-  `design-system-audit`, bare repo `/opt/centreal.git`. Access: `ssh root@136.244.89.242`
-  (this PC's key `balas@DESKTOP-5KB2LCM`; host key ED25519
-  `SHA256:7wflDeMAdKEvKaYo/R8GWWeUTlTnJ52fEbGiDiBnegU`).
-- **8 services:** caddy, frontend, backend, celery, celery-beat, db (postgres:18), redis,
-  tiles. All Up, backend/db/redis/tiles healthy; ~0.5 GB RAM used by containers, swap
-  unused, disk 14 % `[measured 2026-11-04]`.
+- **Server:** FirstVDS (fvds.ru), `daitama.fvds.ru`, **`168.113.186.160`**, Ubuntu 24.04.5, 2 vCPU /
+  3.8 GiB / 59 GB NVMe, Docker 29.9, Compose v5.7. Repo at **`/opt/centreal`**, branch
+  `design-system-audit`, bare repo `/opt/centreal.git`. Access: `ssh root@168.113.186.160` with this
+  PC's key `balas@DESKTOP-5KB2LCM` (the only key in `authorized_keys`; host key ED25519
+  `SHA256:NnNQO46FVw5YdrQs4dpIm4pLDXyu8m0mzQuc3A6A7JE`). **From this PC always connect DIRECTLY:**
+  `ssh -b <Ethernet IP>` (currently 192.168.1.98) / `scp -o BindAddress=…` / `curl --interface …`:
+  the default route is the Happ VPN tunnel, SSH through it timed out in the banner now and then and
+  the server then sees the VPN exit IP instead of the home IP 85.174.197.201 (the one in `ignoreip`).
+  Provider backups were NOT enabled (no panel access): ask the owner to enable them if the plan has them.
+- **The provider's ispmanager 6 panel was removed completely (2026-11-04)**: 141 packages (nginx,
+  apache2, PHP 5.6/7.4/8.x, exim4, dovecot, bind9, MySQL, proftpd, roundcube, phpMyAdmin…), its cron,
+  `if-up.d/ispmgrfw`, apt repos, iptables chains, the provider support SSH key and the panel
+  credentials file. Gotchas: the panel reinstalls its own packages (`pkgupgrade.sh coremanager`), so
+  kill `ispmgr-*.scope` and its processes first; never run `apt autoremove` (it wants to remove
+  `fail2ban`); `ufw.service` was disabled in the image, so `systemctl enable --now ufw` is required
+  (`deploy/README.md` §14). Only 22/tcp, 80/tcp, 443/tcp listen; no UDP 443.
+- **8 services:** caddy, frontend, backend, celery, celery-beat, db (postgres:18), redis, tiles. All
+  Up, backend/db/redis/tiles healthy; ~0.65 GB RAM in containers, swap unused, disk 15 %.
 - **Compose command:** `cd /opt/centreal && docker compose -f docker-compose.prod.yml
-  --env-file deploy/.env.prod <cmd>` (shortcut script `/root/dc`; before the DNS switch it
-  needs `EXTRA_COMPOSE="-f docker-compose.predns.yml"`). `deploy/.env.prod` exists only on
-  the server (`chmod 600`), never printed, never committed. (Earlier note about
-  `EXTRA_COMPOSE` is obsolete: since the DNS switch plain `/root/dc` is the real mode.)
-- **LIVE at https://centreal.ru since 2026-11-04 (DNS switched 00:30 Moscow).** `[measured]`
-  `A @` = 136.244.89.242 at ns1/ns2.reg.ru, 8.8.8.8, 1.1.1.1, 9.9.9.9, 77.88.8.8. Caddy now
-  runs the real `deploy/Caddyfile` (plain `dc up -d caddy`) and got Let's Encrypt
-  certificates for `centreal.ru` and `www.centreal.ru` on the first try (tls-alpn-01,
-  issuer YE2, valid to 2027-02-01, self-renewing). Checked with strict TLS: `/`, `/catalog`,
-  `/articles`, `/api/properties/`, `/admin/login/`, a tile: 200; `www` → 301 → apex;
-  `http` → 308 → https; `http://136.244.89.242` → 301 → `https://centreal.ru{uri}`; no HSTS
-  yet. Test lead 174 («Тест Пидтест») → Telegram «notification sent» in 0.19 s, then deleted
-  (leads back to 7, max id 13). The pre-DNS test-TLS files
-  (`deploy/Caddyfile.predns`, `docker-compose.predns.yml`, server-only) are now UNUSED; do not
-  pass `-f docker-compose.predns.yml` any more. `SITE_ADDRESS=centreal.ru, www.centreal.ru`,
-  `CANONICAL_HOST=centreal.ru`, `PUBLIC_IP=136.244.89.242`, all URLs `https://centreal.ru`,
-  `MEDIA_STORAGE_BACKEND=local`, cookies `Secure`.
-- **DNS is at REG.RU** (ns1/ns2.reg.ru), **managed by a friend of the owner**, not by us.
-  Current records `[measured 2026-11-04 with dig @ns1.reg.ru]`: `A @ 217.114.1.193` (TTL
-  86400), `www` CNAME → `centreal.ru`, no AAAA, no CAA; Yandex mail: `MX mx.yandex.net`,
-  SPF/verification TXT, `mail` CNAME → `domain.mail.yandex.net`, `mail._domainkey` TXT. Nine
-  old district CNAMEs → `centreal.ru` (aderbievka, kabardinka, betta, divnomorskoe,
-  arhipo-osipovka, beregovoe, praskoveevka, vozrozhdenie, krinitsa): recommended to
-  delete. Never touch the Yandex mail records.
-- **Telegram lead notifications are ON** (`LEADS_NOTIFICATIONS_ENABLED=True`, token and chat
-  copied from the local `backend/.env`, never printed). `[measured]` `getChat` from the server:
-  ok, supergroup. Testing the lead form sends real Telegram messages: use one throwaway
-  lead («Тест Пидтест») and delete it afterwards.
-- **Accounts after the restore** `[measured]`: `i@bussinesw.ru` superadmin with a fresh random
-  temporary password in **`/root/initial-credentials.txt`** (root-only, 600; change it at
-  first login, then `shred -u` the file); `daitama@yandex.ru` deactivated; realtor
-  `79288497980@yandex.ru` has an unusable password and needs a new one set. `admin@admin.com`
-  and PIDTEST objects do not exist in this data.
-- **Data restored** (from `P:\pCloud\work\Centreal_db\real_estate_db-2026-11-03-desktop.dump`):
-  3 properties (PID000001 Krasnodar, PID000002/3 Gelendzhik), 3 users, 7 leads, 2 sale
-  requests, 2 owners, 15 articles, 2 cities, 89 districts, 33 neighborhoods, 51 residential
-  complexes, 11 + 6 photo rows `[measured: counts equal to the local DB]`. Media: all 487
-  files of `backend/media` copied into the `centreal_media` volume; 73 file references
-  checked, 0 missing.
-- **Server hardening (2026-11-03), `deploy/README.md` §1:** ufw allows only 22/80/443 tcp (443/udp
-  was closed 2026-11-04, see HTTP/3 below); **SSH key-only** (`/etc/ssh/sshd_config.d/00-centreal.conf`:
-  `PasswordAuthentication no`, `PermitRootLogin prohibit-password`; password login
-  `[measured]` refused); fail2ban `sshd` jail from `deploy/fail2ban-centreal.local`; Docker
-  logs 10m × 3; journald 200M; unattended-upgrades security only, no automatic reboot; UTC;
-  2 GiB swap, swappiness 10. Docker publishes only Caddy's 80/443.
-- **⛔ HTTP/3 (QUIC) is OFF since 2026-11-04 — keep it off (it was only part of the cause, see the
-  correction in the next bullet).** Symptoms after the move to
-  Vultr: no photos on cards, a slow avatar, no map tiles. The data was fine `[measured]`
-  (44/44 photo file references on disk, Caddy serves them in 7 ms, tile proxy 200, OSM
-  reachable). Cause `[measured from the Caddy access log]`: a visitor on Rostelecom received
-  photos over HTTP/3 in truncated pieces (57 172 B file: 6 397 B in 5.9 s, then 14 636 B in
-  11.7 s; 237 897 B file: 512 B and 15 037 B), while HTTP/2 over TCP delivered 142 877 B in 60 ms.
-  Browsers had been told `alt-svc: h3=":443"; ma=2592000`. Fix: `servers { protocols h1 h2 }` and
-  `header Alt-Svc "clear"` in `deploy/Caddyfile`, no `443/udp` in compose or ufw
-  (`deploy/README.md` §13). The old Beget server was inside Russia, which is why it never
-  showed this. `[measured]` from this PC (via the Happ tunnel, so not a clean ISP test) TCP
-  downloads also froze near 21.5 KB; if users still report broken photos or maps after the
-  QUIC change, the fix is hosting in Russia or a Russian entry point/CDN, not server config.
-- **⛔ CORRECTION (2026-11-04, later): photos/avatar/map are blocked by the user's ISP path to
-  Vultr, not by our server and not by MTU.** Turning HTTP/3 off did NOT fix it. Earlier I judged
-  delivery from the Caddy access log; that log's `size`/`duration` only measure bytes written into
-  the kernel send buffer, so "COMPLETE in 77 ms" proved nothing. Use `nsenter -t $(docker inspect -f
-  '{{.State.Pid}}' centreal-caddy-1) -n ss -tin` (host `ss` does not see Docker-published ports) and
-  look at `bytes_acked`, `Send-Q`, `backoff`. `[measured 2026-11-04]` Server side is clean: host and
-  all Docker bridges MTU 1500, ICMP types 3/8/11/12 accepted, DF pings 1472 B pass to 8.8.8.8,
-  1.1.1.1, 77.88.8.8, no TCP retransmit/MTU-probe anomalies for healthy peers. The owner's home
-  connection (Rostelecom, public IP 85.174.197.201 = this PC; behind it also the VPN exit nodes
-  167.71.22.65, 76.164.200.178) freezes after ~22-29 KB: connections sit at `cwnd:1`, `rto:120000`,
-  `bytes_acked` stuck at 28 814 on five different connections. `tcp_mtu_probing=1` shrank the
-  frozen connections' MSS to 1024, 256 and 128 bytes and not one more byte was acknowledged, so it
-  is not an MTU/PMTUD black hole (setting reverted; no MSS clamp or MTU change was made).
-  **Control, same direct connection (`curl --interface <Ethernet IP>`):** Vultr's OWN Frankfurt test
-  file `fra-de-ping.vultr.com/vultr.com.100MB.bin` froze at 15 956 B; Linode Frankfurt, Hetzner and
-  DigitalOcean did not even connect; Cloudflare 1 MB (1.4 s), cdnjs/unpkg (Cloudflare), jsDelivr
-  (Fastly), OVH 10 MB (2.7 s), Selectel and Yandex 40-100 MB all completed. So the ISP filters certain
-  foreign hosting ASNs (Vultr among them). Only fixes outside this server help: Russian hosting, a
-  Russian entry point/CDN, Cloudflare in front, or another foreign provider that passes (OVH did);
-  test any candidate with a large file from the owner's real connection BEFORE migrating. Wrap-up
-  of what the tests showed: other visitors could not be measured (no other active client).
-- **⚠ Port checks from the laptop are worthless.** Its VPN/proxy TUN interface (`198.18.0.1`)
-  accepts every TCP connection. Check exposure ON the server (`ss -tln`, Docker port mappings).
-- **⚠ "centreal.ru doesn't open from this PC" = Koala Clash, not the server.** The VPN
-  client (`mihomo`, TUN adapter «Meta», DNS `198.18.0.2`) hijacks ALL DNS, answers
-  `centreal.ru` with the fake-IP `198.18.x.x` and resets the TLS handshake. Diagnose with
-  `Resolve-DnsName centreal.ru`; use `curl --resolve` or run the checks ON the server.
-  Fix: a `DIRECT` rule plus a fake-ip-filter entry for `centreal.ru`, or quit the app fully.
-- **fail2ban, `deploy/README.md` §10.** One jail, `sshd`, port-scoped
-  (`iptables-ipset-proto6`, `port = ssh`): **a ban must never block the website**; never
-  use an *allports* action. Owner IP `5.180.243.152` in `ignoreip`.
-- **SSH from scripts:** always `-o BatchMode=yes -o ConnectTimeout=10`, ONE attempt, no retry
-  loops. A heredoc `ssh … 'bash -s' <<EOF` needs `</dev/null` on every `docker compose exec -T`.
-  ⚠ Do not pipe secrets into `bash -s` (the script and the data share stdin): copy the script
-  to the server first, then pipe only the data.
-- **⛔ NEVER prune or remove Docker VOLUMES on the server.** Database (`centreal_pgdata`),
-  media (`centreal_media`) and tiles are volumes. Forbidden: `docker system prune -a`,
-  `docker volume prune`, `docker volume rm`, `dc down -v`. Allowed: `docker image prune -f`
-  and `docker builder prune -f --filter until=…`. Disk hygiene: weekly cron
-  `/etc/cron.d/centreal-docker-hygiene` (Sunday 02:00 UTC; dangling images + build cache
-  older than 72 h), `deploy/README.md` §8. After a rebuild run
-  `docker builder prune -f --filter until=24h`.
+  --env-file deploy/.env.prod <cmd>` (shortcut `/root/dc`). `deploy/.env.prod` exists only on the
+  server (`chmod 600`), never printed, never committed; it was streamed from Vultr through this PC's
+  memory with only `PUBLIC_IP` and `DJANGO_ALLOWED_HOSTS` changed. The server-only pre-DNS files
+  (`deploy/Caddyfile.predns`, `docker-compose.predns.yml`) are UNUSED now; do not pass them.
+- **LIVE at https://centreal.ru since 2026-11-04 ~08:20 UTC.** `[measured, strict TLS, no -k]`
+  Caddy runs the real `deploy/Caddyfile`; Let's Encrypt issued `centreal.ru` and `www.centreal.ru` on
+  the first try (tls-alpn-01, issuer YE2, valid to 2027-02-02, self-renewing). `/`, `/catalog`,
+  `/articles`, `/api/properties/`, `/admin/login/`, object pages, a tile: 200; media complete (237 897 B
+  in 0.04 s on the server, 2 099 739 B PNG, sizes equal to the files on disk); `www` → 301 → apex;
+  `http` → 308 → https; `http://168.113.186.160` → 301 → `https://centreal.ru{uri}`; `alt-svc: clear`;
+  **no HSTS yet** (owner's decision). From the owner's direct Rostelecom connection the 237 897 B photo
+  arrives complete (it froze at ~21 KB from Vultr), also with the PC's plain system DNS.
+- **DNS is at REG.RU** (ns1/ns2.reg.ru), **managed by a friend of the owner**, not by us. `[measured]`
+  `A @` = 168.113.186.160 (the zone was republished 2026-11-04 06:12 UTC, hours after the friend's
+  change; ns1 reports TTL 86400 even though 300 was expected, so a revert would take long to
+  propagate), `www` CNAME → `centreal.ru`, no AAAA, no CAA; Yandex mail records: `MX mx.yandex.net`,
+  SPF/verification TXT, `mail` CNAME → `domain.mail.yandex.net`, `mail._domainkey` TXT. Nine old
+  district CNAMEs → `centreal.ru` (aderbievka, kabardinka, betta, divnomorskoe, arhipo-osipovka,
+  beregovoe, praskoveevka, vozrozhdenie, krinitsa): recommended to delete. Never touch the Yandex records.
+- **Accounts** `[measured]`: `i@bussinesw.ru` superadmin with a temporary password (it is in
+  `/root/initial-credentials.txt` on the Vultr server only; change it at first login); `daitama@yandex.ru`
+  deactivated; realtor `79288497980@yandex.ru` has an unusable password and needs a new one.
+- **Data** (identical to Vultr, verified by SHA-256 of the dump content and of the media manifest, last
+  checked 2026-11-04 before the switch; nothing had been created on Vultr since the rebuild): 3 properties
+  (PID000001 Krasnodar, PID000002/3 Gelendzhik), 3 users, 7 leads, 2 sale requests, 2 owners, 15 articles,
+  89 districts, 33 neighborhoods, 51 residential complexes, 11 + 6 photo rows, 117 migrations; 487 media
+  files, 73 file references, 0 missing (44 are property-photo files).
+- **Server hardening, `deploy/README.md` §1/§14:** ufw 22/80/443 tcp, enabled at boot; SSH key-only
+  (`/etc/ssh/sshd_config.d/00-centreal.conf`; password login `[measured]` refused); fail2ban `sshd`
+  jail (`ignoreip` = loopback + owner's home IP **85.174.197.201**); Docker logs 10m × 3; journald 200M;
+  unattended-upgrades security only, no automatic reboot; UTC; 2 GiB swapfile + the image's zram,
+  `swappiness=10`; apt mirror is the provider's `mirror.hoztnode.net` over HTTP (signed).
+- **⚠ "centreal.ru doesn't open from this PC" = a VPN client, not the server.** This PC runs Happ
+  (TUN `happ-xray`, default route) and earlier Koala Clash (fake-IP DNS `198.18.x.x`). Diagnose with
+  `Resolve-DnsName centreal.ru`; use `curl --resolve` / `--interface` or run checks ON the server. Port
+  scans from this PC are worthless (the TUN accepts every connection): check exposure on the server.
+- **fail2ban, `deploy/README.md` §10.** One jail, `sshd`, port-scoped (`iptables-ipset-proto6`,
+  `port = ssh`): **a ban must never block the website**; never use an *allports* action.
+- **SSH from scripts:** always `-o BatchMode=yes -o ConnectTimeout=10`, ONE attempt, no retry loops. A
+  heredoc `ssh … 'bash -s' <<EOF` needs `</dev/null` on every `docker compose exec -T`. ⚠ Do not pipe
+  secrets into `bash -s` (script and data share stdin): copy the script to the server first.
+- **⛔ NEVER prune or remove Docker VOLUMES on the server.** Database (`centreal_pgdata`), media
+  (`centreal_media`) and tiles are volumes. Forbidden: `docker system prune -a`, `docker volume prune`,
+  `docker volume rm`, `dc down -v`. Allowed: `docker image prune -f` and `docker builder prune -f
+  --filter until=…`. Weekly cron `/etc/cron.d/centreal-docker-hygiene` (Sunday 02:00 UTC), README §8.
 - **Database backups, `deploy/README.md` §9.** Daily 00:30 UTC `centreal-db-backup.sh` →
-  `/root/backups/real_estate_db-YYYY-MM-DD.dump` (14 daily + 8 Sunday, verified with
-  `pg_restore --list`, Telegram alert on failure). `[measured 2026-11-04]` first run
-  291 247 B, 507 TOC entries; `deploy/db-restore-test.sh` restored it into a temporary DB, all
-  7 table counts equal, temporary DB dropped.
-  - **Off-site copy (set up 2026-11-04):** `scripts\pull_db_backup.ps1` pulls the newest
-    dump (keeps 8) and the media directory (add-only, never deletes) into
-    `P:\pCloud\work\Centreal_db\` over one ssh call each. Scheduled daily 12:00 by the
-    Windows task **`Centreal DB pull`** (current user, no admin, runs missed starts as soon
-    as possible); the task result and `pull.log` showed success `[measured]`. If this PC
-    is off for days, the off-site copy ages: check `pull.log`.
-    Lessons: Windows `tar` mangles Cyrillic file names from a GNU archive (use
-    `--format=pax --pax-option=hdrcharset=UTF-8`); Task Scheduler needs
-    `[Console]::OutputEncoding = UTF8`; dot-files are Hidden here (`-Force`).
-- **Known gap:** deleting a property in the CRM leaves its photo files on disk (orphans).
-  `[measured]` during the PIDTEST check; clean up by exact path (see
-  `docs/claude/media-and-images.md`).
-- **Kernel:** the image is on 6.8.0-147; no reboot is pending.
+  `/root/backups/real_estate_db-YYYY-MM-DD.dump` (14 daily + 8 Sunday, verified with `pg_restore --list`,
+  Telegram alert on failure: currently blocked too, see the open problem). `[measured 2026-11-04]` 291 720 B,
+  507 TOC entries; `deploy/db-restore-test.sh`: all 7 counts equal, temporary DB dropped.
+  - **Off-site copy:** `scripts\pull_db_backup.ps1` pulls the newest dump (keeps 8) and the media
+    directory (add-only) into `P:\pCloud\work\Centreal_db\` from 168.113.186.160, directly via the Ethernet
+    adapter. Scheduled daily 12:00 by the Windows task **`Centreal DB pull`** `[measured: result 0]`.
+    Old dumps stay (`vultr-*.dump`, `*-desktop.dump`). If this PC is off for days the copy ages: check
+    `pull.log`. Lessons: Windows `tar` mangles Cyrillic names from a GNU archive (use `--format=pax
+    --pax-option=hdrcharset=UTF-8`); Task Scheduler needs `[Console]::OutputEncoding = UTF8`; dot-files
+    are Hidden here (`-Force`).
+- **Known gap:** deleting a property in the CRM leaves its photo files on disk (orphans); clean up by
+  exact path (see `docs/claude/media-and-images.md`).
 
 ### Ports are FIXED. Do not auto-select, do not walk.
 
