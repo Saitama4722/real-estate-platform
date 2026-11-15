@@ -74,9 +74,11 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
 - **`NEXT_PUBLIC_SITE_URL`, `NEXT_PUBLIC_API_URL` and `BACKEND_URL` are BUILD
   args.** `rewrites()` in `next.config.ts` is evaluated at build time.
   Changing them means `up -d --build frontend`, not a restart. Those three
-  (plus `BACKEND_INTERNAL_URL` and the server-side `NOMINATIM_CONTACT_EMAIL`)
-  are the only env vars frontend code reads; the
-  old `NEXT_PUBLIC_MAP_PROVIDER` / `NEXT_PUBLIC_YANDEX_MAPS_API_KEY` are dead.
+  (plus `BACKEND_INTERNAL_URL`, the server-side `NOMINATIM_CONTACT_EMAIL`, and
+  since 2026-11-15 `NEXT_PUBLIC_YANDEX_METRIKA_ID`, `GOOGLE_SITE_VERIFICATION`,
+  `YANDEX_VERIFICATION` — also build args) are the only env vars frontend code
+  reads; the old `NEXT_PUBLIC_MAP_PROVIDER` / `NEXT_PUBLIC_YANDEX_MAPS_API_KEY` are dead.
+  Backend + Caddy also read `INDEXNOW_KEY` (empty = IndexNow off).
 - **`CSRF_TRUSTED_ORIGINS` needs an explicit `http://` for the IP phase.**
   `settings._csrf_origin_with_scheme` prepends `https://` to a bare host.
 - Caddy appends the trailing slash to `/api/*` paths itself (the same
@@ -188,7 +190,8 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
   `/articles`, `/api/properties/`, `/admin/login/`, object pages, a tile: 200; media complete (237 897 B
   in 0.04 s on the server, 2 099 739 B PNG, sizes equal to the files on disk); `www` → 301 → apex;
   `http` → 308 → https; `http://168.113.186.160` → 301 → `https://centreal.ru{uri}`; `alt-svc: clear`;
-  **no HSTS yet** (owner's decision). From the owner's direct Rostelecom connection the 237 897 B photo
+  **HSTS since 2026-11-15: `max-age=31536000` WITHOUT includeSubDomains/preload**
+  (the mail subdomains are Yandex's; never add either). From the owner's direct Rostelecom connection the 237 897 B photo
   arrives complete (it froze at ~21 KB from Vultr), also with the PC's plain system DNS.
 - **DNS is at REG.RU** (ns1/ns2.reg.ru), **managed by a friend of the owner**, not by us. `[measured]`
   `A @` = 168.113.186.160 (the zone was republished 2026-11-04 06:12 UTC, hours after the friend's
@@ -370,10 +373,10 @@ These are not suggestions. Each one has already caused damage.
 1. **NEVER stage by directory.** No `git add .`, no `git add -A`, no bare
    directory. Stage explicit file paths only. `git add frontend/` has swept the
    owner's uncommitted work into an unrelated commit **twice**.
-2. **NEVER commit `frontend/src/app/privacy/page.tsx`.** It has carried an
-   uncommitted edit of the owner's since 2026-08-03. It is work in progress, and
-   its age may be the only clue to what it was. Do not commit it, and do not
-   "helpfully" revert it.
+2. *(Retired 2026-11-15 by the owner.)* `frontend/src/app/privacy/page.tsx` used
+   to be off-limits because of an uncommitted owner edit; that edit no longer
+   existed, and the page was rewritten as the 152-ФЗ policy. Edit it like any
+   other legal page (`docs/claude/analytics.md`).
 3. **Run `git status --short` BEFORE every commit** and account for every line; run
    `git show --stat HEAD` AFTER and confirm the file list. A `M` you did not cause
    belongs to someone else.
@@ -900,6 +903,8 @@ is public, so a fresh server would have had a superadmin with a known password.
 | **`docs/claude/address-and-geo.md`** | any address input, geocoding, the service area, city / district scoping, or **any Leaflet map** — mount-only props, `ssr:false`, tiles, fitting to markers. |
 | **`docs/claude/media-and-images.md`** | adding an `ImageField`, any upload path, image compression or derivatives, media URLs, R2 vs local storage, or deleting media. |
 | **`docs/claude/testing-and-verification.md`** | creating or cleaning up test data, verifying a fix, writing Playwright checks, or claiming anything passes. **Read this before reporting a result.** |
+| **`docs/claude/seo.md`** | adding or changing ANY public page or its metadata, robots.txt, the sitemap, JSON-LD, canonical/noindex rules, alt text, the publish/archive flow of properties/articles/guides, IndexNow, verification tags, HSTS. |
+| **`docs/claude/analytics.md`** | Yandex Metrica, goals, the cookie banner, ANY form or field that collects personal data, browser storage keys, the legal pages and the 152-ФЗ consent record. |
 | **`docs/claude/product-and-domain.md`** | changing behaviour a user sees: catalog / articles / districts, property cards, favorites / compare / price history, breadcrumbs and SEO, CRM forms, lead capture, or the sale-request→property flow. Also holds the decisions that are closed and must not be relitigated. |
 | **`docs/claude/incidents-resolved.md`** | a symptom feels familiar, or you want to know whether something was already tried. History only — no current rules. |
 

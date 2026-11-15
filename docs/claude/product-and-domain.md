@@ -682,9 +682,10 @@ adding an article via `/admin/` does not need to think about SEO fields; writing
 good title and excerpt is what drives the meta tags. Adding manual overrides would
 need a migration + serializer + wiring.
 
-Article detail pages emit **Article** JSON-LD only — a visible breadcrumb nav but
-**no** `BreadcrumbList` block, unlike property pages, which emit both `Product` and
-`BreadcrumbList` through the same `<JsonLd>` component as an array.
+**Superseded 2026-11-15 — see `docs/claude/seo.md`.** Every page with visible
+breadcrumbs now gets a `BreadcrumbList` from `<Breadcrumbs>` itself; property
+pages emit `RealEstateListing` (not `Product`), articles and guides `Article`
+with image and both dates, and the layout adds RealEstateAgent + WebSite.
 
 ---
 

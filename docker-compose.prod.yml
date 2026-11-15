@@ -56,6 +56,8 @@ x-django-env: &django-env
   LEADS_NOTIFICATIONS_ENABLED: ${LEADS_NOTIFICATIONS_ENABLED:-True}
   TELEGRAM_BOT_TOKEN: ${TELEGRAM_BOT_TOKEN:-}
   TELEGRAM_CHAT_ID: ${TELEGRAM_CHAT_ID:-}
+  # IndexNow (common/indexnow.py). Empty = off. Caddy serves the key file.
+  INDEXNOW_KEY: ${INDEXNOW_KEY:-}
   INITIAL_ADMIN_EMAIL: ${INITIAL_ADMIN_EMAIL:-}
   INITIAL_ADMIN_PASSWORD: ${INITIAL_ADMIN_PASSWORD:-}
   PYTHONUNBUFFERED: "1"
@@ -166,6 +168,11 @@ services:
         # Inlined at BUILD time — changing them needs `up -d --build frontend`.
         NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL:?set NEXT_PUBLIC_SITE_URL}
         NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL:?set NEXT_PUBLIC_API_URL}
+        # SEO / analytics (docs/claude/seo.md, analytics.md). Empty = no tag /
+        # no Metrica. Baked into prerendered pages: change → --build frontend.
+        NEXT_PUBLIC_YANDEX_METRIKA_ID: ${NEXT_PUBLIC_YANDEX_METRIKA_ID:-}
+        GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+        YANDEX_VERIFICATION: ${YANDEX_VERIFICATION:-}
         # Django on the internal network (server-side fetches + rewrites).
         BACKEND_URL: http://backend:8000
     image: centreal-frontend:latest
@@ -176,6 +183,10 @@ services:
       BACKEND_URL: http://backend:8000
       NEXT_PUBLIC_SITE_URL: ${NEXT_PUBLIC_SITE_URL}
       NEXT_PUBLIC_API_URL: ${NEXT_PUBLIC_API_URL}
+      # Also at runtime, for pages rendered on demand / revalidated (ISR).
+      NEXT_PUBLIC_YANDEX_METRIKA_ID: ${NEXT_PUBLIC_YANDEX_METRIKA_ID:-}
+      GOOGLE_SITE_VERIFICATION: ${GOOGLE_SITE_VERIFICATION:-}
+      YANDEX_VERIFICATION: ${YANDEX_VERIFICATION:-}
       # Server-side only (geo route handlers → Nominatim User-Agent).
       NOMINATIM_CONTACT_EMAIL: ${NOMINATIM_CONTACT_EMAIL:-}
     networks: [web]
@@ -215,6 +226,8 @@ services:
       # Empty = the Caddyfile's inert defaults (IP-only mode).
       CANONICAL_HOST: ${CANONICAL_HOST:-}
       PUBLIC_IP: ${PUBLIC_IP:-}
+      # IndexNow key file at https://<host>/<key>.txt (empty = not served).
+      INDEXNOW_KEY: ${INDEXNOW_KEY:-}
     ports:
       - "80:80"
       - "443:443"

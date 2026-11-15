@@ -10,7 +10,10 @@
 # request (www.localhost, 192.0.2.1 = TEST-NET-1), so IP-only mode is unchanged.
 # Changing them needs only `docker compose ... up -d caddy` (plus a frontend
 # rebuild for the new NEXT_PUBLIC_SITE_URL — see deploy/README.md).
-# No HSTS yet: add it only once HTTPS has been stable for a while.
+# HSTS (2026-11-15): max-age one year, WITHOUT includeSubDomains and WITHOUT
+# preload — mail.centreal.ru and the other mail records are served by Yandex,
+# and a preload entry is near-impossible to undo. Sent from the main site block
+# (in IP-only mode that block is plain HTTP and browsers ignore the header).
 #
 # HTTP/3 (QUIC) is OFF (2026-11-04). From Russian ISPs, responses over QUIC to
 # this foreign server were cut after ~0.5-15 KB (Caddy log: 512 B / 6 KB / 15 KB
@@ -101,6 +104,17 @@
 		}
 	}
 
+	# --- IndexNow key file (2026-11-15) ----------------------------------------
+	# https://<host>/<INDEXNOW_KEY>.txt answers the key itself, which proves to
+	# Yandex/Bing that the backend's IndexNow pings (common/indexnow.py) come from
+	# the site owner. INDEXNOW_KEY comes from deploy/.env.prod via compose; while
+	# it is unset the matcher is an unguessable dummy path and nothing is served.
+	@indexnow_key path /{$INDEXNOW_KEY:__indexnow_key_not_configured__}.txt
+	handle @indexnow_key {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "{$INDEXNOW_KEY:}" 200
+	}
+
 	# --- Everything else → Next.js -----------------------------------------------
 	handle {
 		reverse_proxy frontend:3000
@@ -117,6 +131,9 @@
 	# original request URI.
 	@www host www.{$CANONICAL_HOST:localhost}
 	redir @www https://{$CANONICAL_HOST:localhost}{uri} permanent
+
+	# HSTS: see the header comment. No includeSubDomains, no preload.
+	header Strict-Transport-Security "max-age=31536000"
 
 	import site_routes
 }
