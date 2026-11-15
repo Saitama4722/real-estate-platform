@@ -6,6 +6,10 @@ import { Container } from "@/components/layout/container";
  * The site's 404 page: HTTP 404, noindex, inside the normal layout (so it has
  * <html lang="ru">, the header and exactly one <h1>). Replaces Next's default
  * English «404: This page could not be found.».
+ *
+ * deferred: a 404 from notFound() in a DYNAMIC route arrives as an empty
+ * __next_error__ HTML shell and is rendered client-side (status 404 is right).
+ * Not caused by this file or the layout — see docs/claude/seo.md «Known gap».
  */
 export const metadata: Metadata = {
   title: "Страница не найдена — ЦЕНТРЕАЛЪ",

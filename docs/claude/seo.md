@@ -106,11 +106,28 @@ no tag. They are build args too: change → `up -d --build --no-deps frontend`.
 Caddy sends `Strict-Transport-Security: max-age=31536000` from the domain block.
 ⛔ Never add `includeSubDomains` or `preload`: the mail subdomains are Yandex's.
 
+## ⚠ Known gap: a 404 from a DYNAMIC route is client-rendered
+
+`[measured 2026-11-15]` `/zzz` (no route) serves the full 404 page in the HTML.
+But `notFound()` from ANY dynamic route (`/catalog/{slug}`, `/articles/{slug}`,
+`/districts/{slug}`, `/{city}/{segment}`, `/realtors/{id}`) returns HTTP **404**
+with an empty `<html id="__next_error__">` shell; the browser then renders the
+proper Russian page from the RSC payload (checked with Playwright: lang=ru, h1
+«Страница не найдена»). Status and noindex are right, so indexing is unaffected.
+Ruled out: the root layout (a bare layout does the same), Next version (15.2.8
+and 15.5.29 behave the same), segment-level `not-found.tsx`, Accept/User-Agent
+(Googlebot/YandexBot get the same). It predates this work. Upgrade path: a
+minimal standalone reproduction → Next issue, or try Next 16 in a mirror.
+
 ## Old district subdomains
 
 `aderbievka … krinitsa.centreal.ru` (9): `[measured 2026-11-15]` NXDOMAIN at the
 authoritative ns1.reg.ru (the CNAMEs were deleted), and Caddy has no certificate
-for them. Nothing to redirect today; recreating them is a DNS decision.
+for them. Nothing to redirect today; recreating them is a DNS decision. If they
+are ever restored, 301 each one to its guide (`/districts/kabardinka-gelendzhik`,
+`/districts/divnomorskoe-gelendzhik`, `/districts/arhipo-osipovka-gelendzhik`,
+`/districts/krinitsa-gelendzhik`) or to `/gelendzhik/kupit-dom` where no guide
+exists, with a Caddy `redir … permanent` per host and a certificate per host.
 
 ## Tests
 
