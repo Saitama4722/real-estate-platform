@@ -6,8 +6,10 @@ import {
   useContext,
   useEffect,
   useMemo,
+  useRef,
   useState,
 } from "react";
+import { GOALS, reachGoal } from "@/lib/analytics";
 
 /**
  * Client-only "Избранное" (favorites) store for the public catalog.
@@ -67,6 +69,10 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   // Start empty on both server and first client render (SSR-safe), then hydrate
   // from localStorage in an effect to avoid a hydration mismatch.
   const [favorites, setFavorites] = useState<string[]>([]);
+  // Read by the add paths to fire the goal OUTSIDE the state updater (an
+  // updater can run twice in StrictMode; a goal must fire once).
+  const favoritesRef = useRef<string[]>(favorites);
+  favoritesRef.current = favorites;
   const [ready, setReady] = useState(false);
 
   useEffect(() => {
@@ -88,6 +94,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
   const addFavorite = useCallback(
     (id: string) => {
       if (!id) return;
+      if (!favoritesRef.current.includes(id)) reachGoal(GOALS.favoriteAdd);
       setFavorites((prev) => {
         if (prev.includes(id)) return prev;
         const next = [id, ...prev];
@@ -109,6 +116,7 @@ export function FavoritesProvider({ children }: { children: React.ReactNode }) {
 
   const toggleFavorite = useCallback((id: string) => {
     if (!id) return;
+    if (!favoritesRef.current.includes(id)) reachGoal(GOALS.favoriteAdd);
     setFavorites((prev) => {
       const next = prev.includes(id)
         ? prev.filter((x) => x !== id)

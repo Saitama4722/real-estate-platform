@@ -211,6 +211,12 @@ export interface PublicPropertiesListResult {
    * preset is inactive or nothing was dropped.
    */
   hiddenUnknownFloors: number;
+  /**
+   * True when the API could not be reached / answered non-OK and `items` is
+   * an empty STAND-IN, not a real empty result. SEO code must not noindex on
+   * it (a failed lookup is not an empty result — CLAUDE.md).
+   */
+  failed?: boolean;
 }
 
 /**
@@ -233,7 +239,7 @@ export async function fetchPublicPropertiesListWithMeta(options?: {
     const res = await fetch(u.toString(), { next: { revalidate: 60 } });
     if (!res.ok) {
       console.error("[fetchPublicPropertiesList] HTTP", res.status, u.toString());
-      return { items: [], hiddenUnknownFloors: 0 };
+      return { items: [], hiddenUnknownFloors: 0, failed: true };
     }
     const raw = await res.json();
     const hidden = Number(res.headers.get("x-hidden-unknown-floors") ?? "0");
@@ -243,7 +249,7 @@ export async function fetchPublicPropertiesListWithMeta(options?: {
     };
   } catch (e) {
     console.error("[fetchPublicPropertiesList]", u.toString(), e);
-    return { items: [], hiddenUnknownFloors: 0 };
+    return { items: [], hiddenUnknownFloors: 0, failed: true };
   }
 }
 

@@ -1,6 +1,5 @@
 import type { BreadcrumbItem } from "@/components/layout/breadcrumbs";
 import type { CatalogPropertyItem } from "@/components/catalog/types";
-import { siteOrigin } from "@/lib/articleSeo";
 
 /**
  * Breadcrumb trail for a property detail page:
@@ -85,34 +84,4 @@ export function buildPropertyBreadcrumbs(
   items.push({ label: property.title });
 
   return items;
-}
-
-/**
- * BreadcrumbList JSON-LD (schema.org). Only items WITH an href get an absolute
- * `item` URL; the last (current) item is included by position but without a URL,
- * which is valid and recommended for the current page.
- */
-export function buildBreadcrumbJsonLd(
-  items: BreadcrumbItem[],
-): Record<string, unknown> {
-  const origin = siteOrigin();
-  return {
-    "@context": "https://schema.org",
-    "@type": "BreadcrumbList",
-    itemListElement: items.map((item, index) => {
-      const entry: Record<string, unknown> = {
-        "@type": "ListItem",
-        position: index + 1,
-        name: item.label,
-      };
-      if (item.href) {
-        // Absolute URL required by schema.org; strip query for cleanliness only
-        // when it's a bare path — keep query params (they identify the filter).
-        entry.item = item.href.startsWith("http")
-          ? item.href
-          : `${origin}${item.href}`;
-      }
-      return entry;
-    }),
-  };
 }

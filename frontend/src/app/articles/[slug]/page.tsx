@@ -23,6 +23,7 @@ import {
   buildArticleMetaDescription,
 } from "@/lib/articleSeo";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { buildPageMetadata } from "@/lib/seo/site";
 
 interface ArticlePageProps {
   params: Promise<{ slug: string }>;
@@ -31,15 +32,18 @@ interface ArticlePageProps {
 export async function generateMetadata({ params }: ArticlePageProps): Promise<Metadata> {
   const { slug } = await params;
   const article = await fetchPublicArticleBySlug(slug);
-  if (!article) {
-    return { title: "Статья не найдена" };
-  }
+  // notFound() here too: a real 404 page instead of Next's empty error shell.
+  if (!article) notFound();
 
-  return {
+  return buildPageMetadata({
     title: buildArticleDocumentTitle(article),
     description: buildArticleMetaDescription(article),
-    alternates: { canonical: articleCanonicalUrl(article.slug) },
-  };
+    path: `/articles/${article.slug.trim()}`,
+    type: "article",
+    image: article.coverImage ? { url: article.coverImage, alt: article.title } : undefined,
+    publishedTime: article.publishedAt || undefined,
+    modifiedTime: article.updatedAt || undefined,
+  });
 }
 
 export default async function ArticlePage({ params }: ArticlePageProps) {

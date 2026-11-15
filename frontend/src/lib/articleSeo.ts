@@ -1,4 +1,5 @@
 import type { PublicArticle } from "@/lib/publicArticles";
+import { buildArticleLd } from "@/lib/seo/structuredData";
 
 const TITLE_SUFFIX = " — ЦЕНТРЕАЛЪ";
 const MAX_DOC_TITLE_LEN = 70;
@@ -59,23 +60,14 @@ export function articlesIndexCanonicalUrl(): string {
   return `${siteOrigin()}/articles`;
 }
 
+/** schema.org Article: headline, cover image, both dates, author + publisher. */
 export function buildArticleJsonLd(article: PublicArticle): Record<string, unknown> {
-  const url = articleCanonicalUrl(article.slug);
-  return {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: article.title.trim(),
-    description: article.excerpt.trim(),
+  return buildArticleLd({
+    url: articleCanonicalUrl(article.slug),
+    headline: article.title,
+    description: article.excerpt,
     datePublished: article.publishedAt,
-    mainEntityOfPage: {
-      "@type": "WebPage",
-      "@id": url,
-    },
-    url,
-    inLanguage: "ru-RU",
-    publisher: {
-      "@type": "Organization",
-      name: "ЦЕНТРЕАЛЪ",
-    },
-  };
+    dateModified: article.updatedAt,
+    image: article.coverImage,
+  });
 }

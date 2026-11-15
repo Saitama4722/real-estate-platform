@@ -14,6 +14,8 @@ export interface PublicDistrictGuide {
   title: string;
   excerpt: string;
   publishedAt: string;
+  /** sitemap lastmod / JSON-LD dateModified; "" for an old cached payload. */
+  updatedAt: string;
   coverImage: string | null;
   city: GuideCity | null;
   /** Catalog query param this guide's area maps to: "district_slug" | "neighborhood_slug". */
@@ -49,6 +51,7 @@ interface GuideRaw {
   title: string;
   excerpt: string;
   published_at: string;
+  updated_at?: string;
   cover_image: string | null;
   city: GuideCity | null;
   catalog_param: string;
@@ -68,6 +71,7 @@ function mapGuide(row: GuideRaw): PublicDistrictGuideDetail {
     title: row.title,
     excerpt: row.excerpt,
     publishedAt: row.published_at,
+    updatedAt: row.updated_at ?? "",
     coverImage: row.cover_image,
     city: row.city,
     catalogParam: row.catalog_param,

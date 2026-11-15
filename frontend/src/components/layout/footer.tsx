@@ -1,13 +1,20 @@
 import Link from "next/link";
 import { Container } from "@/components/layout/container";
 import { SiteLogo } from "@/components/layout/header";
+import { CookieSettingsButton } from "@/components/legal/CookieSettingsButton";
+import { LEGAL_PATHS } from "@/config/legal";
 
-/** Bottom-row nav/legal links. Horizontal, right of the copyright. */
+/**
+ * Bottom-row nav/legal links. Horizontal, right of the copyright. The three
+ * 152-ФЗ documents and «Настройки cookie» must stay reachable from every page.
+ */
 const legalLinks = [
   { label: "Каталог", href: "/catalog" },
   { label: "Статьи", href: "/articles" },
-  { label: "Политика конфиденциальности", href: "/privacy" },
-  { label: "Пользовательское соглашение", href: "/terms" },
+  { label: "Политика обработки персональных данных", href: LEGAL_PATHS.privacy },
+  { label: "Согласие на обработку персональных данных", href: LEGAL_PATHS.consent },
+  { label: "Политика cookie", href: LEGAL_PATHS.cookies },
+  { label: "Пользовательское соглашение", href: LEGAL_PATHS.terms },
 ];
 
 /**
@@ -135,6 +142,9 @@ export function Footer() {
                     </Link>
                   </li>
                 ))}
+                <li>
+                  <CookieSettingsButton className="cursor-pointer text-white/55 transition-colors duration-150 ease-out hover:text-white" />
+                </li>
               </ul>
             </nav>
           </div>

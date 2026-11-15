@@ -42,6 +42,7 @@ import type { CatalogLocationData } from "@/lib/publicLocations";
 import { groupDigits } from "@/lib/priceDigits";
 import { parsePropertyListPriceRub } from "@/lib/similarProperties";
 import { hasCatalogItemMapCoords } from "@/lib/mapCoordinates";
+import { GOALS, reachGoal } from "@/lib/analytics";
 
 // Leaflet/react-leaflet touch `window` at module-eval time, so the map must be
 // client-only — `next/dynamic({ ssr: false })`, not `React.lazy` (which still
@@ -247,8 +248,15 @@ export function CatalogExplorer({
   );
 
   const patchFilters = useCallback(
-    (patch: Partial<CatalogFilterState>) =>
-      navigate(withFilters(currentState(), patch)),
+    (patch: Partial<CatalogFilterState>) => {
+      const next = withFilters(currentState(), patch);
+      // Goal only when the filters really change the URL (a no-op patch,
+      // e.g. re-selecting the same value, navigates nowhere).
+      if (catalogHref(next) !== window.location.pathname + window.location.search) {
+        reachGoal(GOALS.catalogFilterApply, { fields: Object.keys(patch).join(",") });
+      }
+      navigate(next);
+    },
     [navigate, currentState],
   );
 

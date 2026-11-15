@@ -11,7 +11,7 @@ import { RealtorHeroShapes } from "@/components/realtor/RealtorHeroShapes";
 import { RealtorObjectsPagination } from "@/components/realtor/RealtorObjectsPagination";
 import { RealtorPhoneReveal } from "@/components/realtor/RealtorPhoneReveal";
 import { Icon, Icons } from "@/components/ui/icon";
-import { siteOrigin } from "@/lib/articleSeo";
+import { buildPageMetadata, clipText } from "@/lib/seo/site";
 import { formatPhone, telHref } from "@/lib/phoneFormat";
 import { isPropertyImageUrl } from "@/lib/propertyMedia";
 import { fetchPublicPropertiesList } from "@/lib/publicPropertyList";
@@ -56,20 +56,17 @@ export async function generateMetadata({
 }: RealtorPageProps): Promise<Metadata> {
   const { crmId } = await params;
   const realtor = await fetchPublicRealtorByCrmId(crmId);
-  if (!realtor) {
-    return { title: "Риэлтор не найден" };
-  }
-  const origin = siteOrigin();
+  if (!realtor) notFound();
   const path = `/realtors/${encodeURIComponent(realtor.crm_id)}`;
   const description =
     (realtor.short_bio || "").trim() ||
     `${realtor.display_name} — риэлтор ЦЕНТРЕАЛЪ. Объектов в продаже: ${realtor.published_properties_count}.`;
 
-  return {
+  return buildPageMetadata({
     title: `${realtor.display_name}${TITLE_SUFFIX}`,
-    description: description.slice(0, 160),
-    alternates: { canonical: `${origin}${path}` },
-  };
+    description: clipText(description, 160),
+    path,
+  });
 }
 
 /**

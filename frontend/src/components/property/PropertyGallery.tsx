@@ -14,6 +14,7 @@ import {
 import { Icon } from "@/components/ui/icon";
 import { cn } from "@/lib/utils";
 import { isPropertyImageUrl } from "@/lib/propertyMedia";
+import { photoAlt } from "@/lib/propertySeo";
 
 /**
  * Property gallery + full-screen lightbox.
@@ -46,6 +47,12 @@ interface PropertyGalleryProps {
   isPriceReduced?: boolean;
   /** Short label shown in the lightbox header (falls back to nothing). */
   title?: string;
+  /**
+   * Alt base built from the listing data (lib/propertySeo.buildPropertyPhotoAltBase);
+   * the hero and the lightbox add «— фото N из M». Thumbnails inside labelled
+   * buttons stay alt="" (decorative: the button already has a name).
+   */
+  altBase?: string;
 }
 
 function MediaImage({
@@ -54,8 +61,10 @@ function MediaImage({
   loading,
   contain,
   priority,
+  alt = "",
 }: {
   value: string;
+  alt?: string;
   className?: string;
   loading?: "lazy" | "eager";
   contain?: boolean;
@@ -66,7 +75,7 @@ function MediaImage({
   return (
     <img
       src={value}
-      alt=""
+      alt={alt}
       className={cn(
         "h-full w-full",
         contain ? "object-contain" : "object-cover",
@@ -93,6 +102,7 @@ export function PropertyGallery({
   mainImage,
   isPriceReduced = false,
   title,
+  altBase = "",
 }: PropertyGalleryProps) {
   // Only real image URLs count as photos. The upstream mapper substitutes a
   // placeholder LABEL when a listing has none, and rendering that as a photo is
@@ -216,7 +226,12 @@ export function PropertyGallery({
           {/* Unmounted while the lightbox is open: otherwise paging in the
               lightbox also downloaded each photo's medium behind the overlay. */}
           {!isOpen && (
-            <MediaImage value={active} loading="eager" priority={activeIndex === 0} />
+            <MediaImage
+              value={active}
+              loading="eager"
+              priority={activeIndex === 0}
+              alt={photoAlt(altBase, activeAt, count)}
+            />
           )}
           <span
             aria-hidden="true"
@@ -352,7 +367,12 @@ export function PropertyGallery({
             onTouchStart={onTouchStart}
             onTouchEnd={onTouchEnd}
           >
-            <MediaImage value={activeBig} loading="eager" contain />
+            <MediaImage
+              value={activeBig}
+              loading="eager"
+              contain
+              alt={photoAlt(altBase, activeAt, count)}
+            />
             {many && (
               <>
                 <button

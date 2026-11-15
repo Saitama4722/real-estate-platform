@@ -1,5 +1,7 @@
 import Link from "next/link";
 import { cn } from "@/lib/utils";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { absoluteUrl } from "@/lib/seo/site";
 
 export interface BreadcrumbItem {
   label: string;
@@ -56,16 +58,39 @@ export interface BreadcrumbsProps {
   items: BreadcrumbItem[];
   className?: string;
   tone?: BreadcrumbsTone;
+  /** Emit the matching schema.org BreadcrumbList (default true). */
+  structuredData?: boolean;
+}
+
+/**
+ * schema.org BreadcrumbList built from the SAME items the nav renders, so the
+ * markup can never disagree with the visible trail (docs/claude/seo.md).
+ */
+export function buildBreadcrumbListJsonLd(items: BreadcrumbItem[]): Record<string, unknown> {
+  return {
+    "@context": "https://schema.org",
+    "@type": "BreadcrumbList",
+    itemListElement: items.map((item, index) => ({
+      "@type": "ListItem",
+      position: index + 1,
+      name: item.label,
+      ...(item.href ? { item: absoluteUrl(item.href) } : {}),
+    })),
+  };
 }
 
 export function Breadcrumbs({
   items,
   className,
   tone = "default",
+  structuredData = true,
 }: BreadcrumbsProps) {
   const t = TONES[tone];
   return (
     <nav aria-label="Хлебные крошки" className={cn(t.nav, className)}>
+      {structuredData && items.length > 1 && (
+        <JsonLd data={buildBreadcrumbListJsonLd(items)} />
+      )}
       <ol className="flex items-center gap-1 flex-wrap">
         {items.map((item, index) => {
           const isLast = index === items.length - 1;

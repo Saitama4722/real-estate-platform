@@ -7,6 +7,7 @@ import { Button } from "@/components/ui/button";
 import { Icon } from "@/components/ui/icon";
 import { Modal } from "@/components/ui/modal";
 import { PublicLeadInquiryForm } from "@/components/inquiry/PublicLeadInquiryForm";
+import { GOALS, reachGoal } from "@/lib/analytics";
 
 interface PropertyContactBlockProps {
   propertyId: number;
@@ -83,6 +84,8 @@ export function PropertyContactBlock({
       }
       const data = await res.json();
       setPhoneState({ status: "revealed", phone: data.phone });
+      // The API returned the number: a real «show phone» conversion.
+      reachGoal(GOALS.showPhone, { source: "property" });
     } catch (e) {
       console.error("[PropertyContactBlock] reveal_phone", e);
       setPhoneState({

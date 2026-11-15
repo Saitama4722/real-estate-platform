@@ -9,6 +9,7 @@ import {
   ConsentCheckbox,
   CONSENT_REQUIRED_ERROR,
 } from "@/components/legal/ConsentCheckbox";
+import { GOALS, reachGoal, WEBVISOR_PRIVATE_FIELD } from "@/lib/analytics";
 
 const PHONE_MIN_DIGITS = 10;
 const MESSAGE_MAX_LENGTH = 300;
@@ -189,6 +190,8 @@ export function PublicLeadInquiryForm({
         client_message: clientMessage.trim(),
         captcha_id: captchaId,
         captcha_answer: String(captchaAnswer).trim(),
+        // 152-ФЗ: the backend rejects the lead without it and stores the record.
+        personal_data_consent: consent,
       };
       if (propertyId != null) {
         body.property = propertyId;
@@ -209,6 +212,14 @@ export function PublicLeadInquiryForm({
       }
       if (res.ok) {
         setSuccess(true);
+        // Goal only after the API confirmed the lead (docs/claude/analytics.md).
+        reachGoal(
+          propertyId != null
+            ? GOALS.leadPropertySubmit
+            : realtorCrmId
+              ? GOALS.leadRealtorSubmit
+              : GOALS.leadHomeSubmit,
+        );
         return;
       }
       const data = (await res.json().catch(() => ({}))) as Record<
@@ -263,14 +274,15 @@ export function PublicLeadInquiryForm({
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="mt-6 flex flex-col gap-[18px]">
+    /* ym-hide-content: Webvisor never shows this form's contents. */
+    <form onSubmit={handleSubmit} noValidate className="ym-hide-content mt-6 flex flex-col gap-[18px]">
       <div className="ctr-field">
         <label className="ctr-label" htmlFor="lead-name">
           Ваше имя<span className="ctr-label__req">*</span>
         </label>
         <Input
           id="lead-name"
-          className="ctr-control"
+          className={`ctr-control ${WEBVISOR_PRIVATE_FIELD}`}
           type="text"
           placeholder="Иван Иванов"
           value={clientName}
@@ -290,7 +302,7 @@ export function PublicLeadInquiryForm({
         </label>
         <Input
           id="lead-phone"
-          className="ctr-control"
+          className={`ctr-control ${WEBVISOR_PRIVATE_FIELD}`}
           type="tel"
           placeholder="+7 (___) ___-__-__"
           value={clientPhone}
@@ -319,7 +331,7 @@ export function PublicLeadInquiryForm({
             rows={4}
             maxLength={MESSAGE_MAX_LENGTH}
             aria-invalid={errors.client_message ? true : undefined}
-            className="ctr-control ctr-control--area block"
+            className={`ctr-control ctr-control--area block ${WEBVISOR_PRIVATE_FIELD}`}
           />
           <div className="ctr-counter">
             {clientMessage.length}/{MESSAGE_MAX_LENGTH}

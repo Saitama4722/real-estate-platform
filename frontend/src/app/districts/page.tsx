@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo/site";
 import { Container } from "@/components/layout/container";
 import {
   DistrictsExplorer,
@@ -21,12 +22,12 @@ import {
 } from "@/lib/publicDistrictGuides";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return {
+  return buildPageMetadata({
     title: "Районы Краснодара и Геленджика — гид по районам | ЦЕНТРЕАЛЪ",
     description:
       "Гиды по районам и микрорайонам Краснодара и Геленджика: чем живёт каждый район, кому подойдёт и где посмотреть объекты. Помогаем выбрать место для покупки.",
-    alternates: { canonical: districtsIndexCanonicalUrl() },
-  };
+    path: new URL(districtsIndexCanonicalUrl() || "http://x/districts").pathname,
+  });
 }
 
 interface DistrictsPageProps {

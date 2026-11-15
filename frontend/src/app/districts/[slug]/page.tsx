@@ -3,6 +3,7 @@ import { notFound } from "next/navigation";
 import { ArticleCatalogCta } from "@/components/articles/ArticleCatalogCta";
 import { ArticleReadingPage } from "@/components/articles/ArticleReadingPage";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { buildPageMetadata } from "@/lib/seo/site";
 import {
   parsedBodyFromSections,
   readingTimeFromSections,
@@ -27,14 +28,17 @@ interface GuidePageProps {
 export async function generateMetadata({ params }: GuidePageProps): Promise<Metadata> {
   const { slug } = await params;
   const guide = await fetchPublicDistrictGuideBySlug(slug);
-  if (!guide) {
-    return { title: "Гид по району не найден" };
-  }
-  return {
+  // notFound() here too: a real 404 page instead of Next's empty error shell.
+  if (!guide) notFound();
+  return buildPageMetadata({
     title: buildGuideDocumentTitle(guide),
     description: buildGuideMetaDescription(guide),
-    alternates: { canonical: guideCanonicalUrl(guide.slug) },
-  };
+    path: `/districts/${guide.slug.trim()}`,
+    type: "article",
+    image: guide.coverImage ? { url: guide.coverImage, alt: guide.title } : undefined,
+    publishedTime: guide.publishedAt || undefined,
+    modifiedTime: guide.updatedAt || undefined,
+  });
 }
 
 export default async function DistrictGuidePage({ params }: GuidePageProps) {

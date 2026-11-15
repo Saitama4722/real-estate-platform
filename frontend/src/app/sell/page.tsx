@@ -4,12 +4,15 @@ import { Container } from "@/components/layout/container";
 import { Icon } from "@/components/ui/icon";
 import { SellPropertyForm } from "@/components/sell/SellPropertyForm";
 import { fetchSellCities } from "@/lib/saleRequest";
+import { buildPageMetadata } from "@/lib/seo/site";
 
-export const metadata: Metadata = {
-  title: "Продать недвижимость — ЦЕНТРЕАЛЪ",
+// Was missing a canonical (and OG url/type) before 2026-11-15.
+export const metadata: Metadata = buildPageMetadata({
+  title: "Продать недвижимость в Краснодаре и Геленджике — ЦЕНТРЕАЛЪ",
   description:
     "Продайте квартиру, дом или участок с агентством ЦЕНТРЕАЛЪ. Оставьте заявку — риэлтор оценит объект и поможет с продажей. Ваш телефон видят только сотрудники агентства.",
-};
+  path: "/sell",
+});
 
 export default async function SellPage() {
   const cities = await fetchSellCities();

@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import type { CatalogPropertyItem } from "@/components/catalog/types";
 import { resolveSeoLandingPageBody } from "@/data/seoPages";
-import { siteOrigin } from "@/lib/articleSeo";
 import {
   buildSeoLandingDocumentTitle,
   buildSeoLandingH1,
   buildSeoLandingMetaDescription,
 } from "@/lib/seoLandingTemplates";
+import { buildLandingDescription } from "@/lib/seo/catalogSeo";
+import { buildPageMetadata } from "@/lib/seo/site";
 
 export const CITY_SLUGS = ["krasnodar", "gelendzhik"] as const;
 export type CitySlug = (typeof CITY_SLUGS)[number];
@@ -169,21 +170,29 @@ export function buildLandingH1(city: CitySlug, resolved: LandingResolved): strin
   return buildSeoLandingH1(CITY_PREP[city], resolved);
 }
 
+/**
+ * Landing metadata. With `items` (the listings the page shows) the
+ * description carries the real count and the lowest price, and an EMPTY
+ * landing is noindex,follow (docs/claude/seo.md). Without `items` the
+ * template description is kept (legacy callers).
+ */
 export function buildLandingMetadata(input: {
   city: CitySlug;
   catalogSegment: string;
   resolved: LandingResolved;
+  items?: CatalogPropertyItem[];
 }): Metadata {
-  const { city, catalogSegment, resolved } = input;
+  const { city, catalogSegment, resolved, items } = input;
   const where = CITY_PREP[city];
-  const path = `/${city}/${catalogSegment}`;
-  const canonical = `${siteOrigin()}${encodeURI(path)}`;
-
-  return {
+  const path = encodeURI(`/${city}/${catalogSegment}`);
+  return buildPageMetadata({
     title: buildSeoLandingDocumentTitle(where, resolved),
-    description: buildSeoLandingMetaDescription(where, resolved),
-    alternates: { canonical },
-  };
+    description: items
+      ? buildLandingDescription(buildSeoLandingH1(where, resolved), items)
+      : buildSeoLandingMetaDescription(where, resolved),
+    path,
+    noindex: items !== undefined && items.length === 0,
+  });
 }
 
 export function buildLandingSubtitle(city: CitySlug, resolved: LandingResolved): string {

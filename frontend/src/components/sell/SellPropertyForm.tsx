@@ -20,6 +20,7 @@ import {
   ConsentCheckbox,
   CONSENT_REQUIRED_ERROR,
 } from "@/components/legal/ConsentCheckbox";
+import { GOALS, reachGoal, WEBVISOR_PRIVATE_FIELD } from "@/lib/analytics";
 import type { SellCity } from "@/lib/saleRequest";
 import {
   MAX_ORIGINAL_PHOTO_BYTES,
@@ -388,6 +389,8 @@ export function SellPropertyForm({ cities }: { cities: SellCity[] }) {
       if (askingPrice.trim()) fd.append("asking_price", digitsOnly(askingPrice));
       if (captchaId) fd.append("captcha_id", captchaId);
       fd.append("captcha_answer", captchaAnswer.trim());
+      // 152-ФЗ: the backend rejects the request without it and stores the record.
+      fd.append("personal_data_consent", consent ? "true" : "false");
       photos.forEach((f) => fd.append("photos", f));
 
       const res = await fetch("/api/sale-requests/", { method: "POST", body: fd });
@@ -397,6 +400,8 @@ export function SellPropertyForm({ cities }: { cities: SellCity[] }) {
       }
       if (res.status === 201) {
         setSuccess(true);
+        // Goal only after the API confirmed the request (docs/claude/analytics.md).
+        reachGoal(GOALS.sellRequestSubmit);
         return;
       }
       const data = (await res.json().catch(() => ({}))) as Record<string, unknown>;
@@ -468,7 +473,8 @@ export function SellPropertyForm({ cities }: { cities: SellCity[] }) {
   const remaining = REQUIRED_STEPS - filledCount;
 
   return (
-    <form onSubmit={handleSubmit} noValidate>
+    /* ym-hide-content: Webvisor never shows this form's contents (owner data). */
+    <form onSubmit={handleSubmit} noValidate className="ym-hide-content">
       {/* Card header strip: progress + what the seller gets. Full-bleed inside
           the card, so the form owns its own padding below rather than the page. */}
       <div className="bg-brand-tint px-5 pt-[18px] pb-4">
@@ -517,6 +523,7 @@ export function SellPropertyForm({ cities }: { cities: SellCity[] }) {
           onChange={(e) => setOwnerName(stripName(e.target.value))}
           disabled={submitting}
           autoComplete="name"
+          className={WEBVISOR_PRIVATE_FIELD}
         />
         {errors.owner_name && <p className="mt-1 text-xs text-danger">{errors.owner_name}</p>}
       </div>
@@ -533,6 +540,7 @@ export function SellPropertyForm({ cities }: { cities: SellCity[] }) {
           onChange={(e) => setOwnerPhone(formatPhoneMask(e.target.value))}
           disabled={submitting}
           autoComplete="tel"
+          className={WEBVISOR_PRIVATE_FIELD}
         />
         <p className="mt-1 text-xs text-gray-500">
           Ваш номер видят только сотрудники агентства. На сайте он не публикуется.
@@ -632,7 +640,7 @@ export function SellPropertyForm({ cities }: { cities: SellCity[] }) {
             rows={5}
             maxLength={DESC_MAX}
             aria-invalid={errors.description ? true : undefined}
-            className="ctr-control ctr-control--area block"
+            className={`ctr-control ctr-control--area block ${WEBVISOR_PRIVATE_FIELD}`}
           />
           <div className="ctr-counter">
             {description.length}/{DESC_MAX}

@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { HeroSection } from "@/components/home/HeroSection";
-import { siteOrigin } from "@/lib/articleSeo";
+import { buildPageMetadata } from "@/lib/seo/site";
 import { HomeCatalogExplorer, type HomeCategory } from "@/components/home/HomeCatalogExplorer";
 import { ArticlesSection } from "@/components/home/ArticlesSection";
 import { articleCardDataFrom } from "@/components/articles/ArticleCard";
@@ -44,9 +44,12 @@ const categories: HomeCategory[] = [
    `layout/footer.tsx` — see the Conflict-C reversal note in that file. */
 
 export async function generateMetadata(): Promise<Metadata> {
-  return {
-    alternates: { canonical: `${siteOrigin()}/` },
-  };
+  return buildPageMetadata({
+    title: "Недвижимость в Краснодаре и Геленджике — ЦЕНТРЕАЛЪ",
+    description:
+      "Агентство недвижимости ЦЕНТРЕАЛЪ: квартиры, дома, участки и коммерческие помещения в Краснодаре и Геленджике. Цены, фото, характеристики, заявка риэлтору онлайн.",
+    path: "/",
+  });
 }
 
 export default async function HomePage() {

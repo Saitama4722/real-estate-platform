@@ -1,4 +1,5 @@
 import type { Metadata, Viewport } from "next";
+import { Suspense } from "react";
 import { Golos_Text } from "next/font/google";
 import "./globals.css";
 import { Header } from "@/components/layout/header";
@@ -9,6 +10,11 @@ import { CompareBar } from "@/components/compare/CompareBar";
 import { RevealController } from "@/components/layout/RevealController";
 import { NavigationProgress } from "@/components/layout/NavigationProgress";
 import { SiteChrome } from "@/components/layout/SiteChrome";
+import { CookieBanner } from "@/components/legal/CookieBanner";
+import { YandexMetrika } from "@/components/analytics/YandexMetrika";
+import { JsonLd } from "@/components/seo/JsonLd";
+import { fetchAgencyPhone } from "@/lib/homepageTextBlocks";
+import { buildOrganizationJsonLd, buildWebSiteJsonLd } from "@/lib/seo/structuredData";
 
 /**
  * Golos Text — the design system's single type family, chosen for full Cyrillic
@@ -40,13 +46,30 @@ const OG_IMAGE = {
  * metadataBase makes the OG/twitter image URLs absolute. Same env var as
  * siteOrigin(), but with an unconditional fallback: `new URL("")` would throw.
  */
+/**
+ * Search-engine ownership tags from env (deploy/.env.prod). Empty = no tag.
+ * Build args AND runtime env: prerendered pages bake them in at build time.
+ */
+function verificationFromEnv(): Metadata["verification"] {
+  const google = process.env.GOOGLE_SITE_VERIFICATION?.trim();
+  const yandex = process.env.YANDEX_VERIFICATION?.trim();
+  if (!google && !yandex) return undefined;
+  return {
+    ...(google ? { google } : {}),
+    ...(yandex ? { yandex } : {}),
+  };
+}
+
 export const metadata: Metadata = {
   metadataBase: new URL(
     process.env.NEXT_PUBLIC_SITE_URL?.trim() || "http://localhost:3001",
   ),
-  title: "ЦЕНТРЕАЛЪ — Недвижимость",
-  description: "Платформа недвижимости Краснодарского края",
+  // Fallbacks only: every public page sets its own via lib/seo/site.ts.
+  title: "Недвижимость в Краснодаре и Геленджике — ЦЕНТРЕАЛЪ",
+  description:
+    "Квартиры, дома, участки и коммерческая недвижимость в Краснодаре и Геленджике: каталог объявлений агентства ЦЕНТРЕАЛЪ.",
   applicationName: "ЦЕНТРЕАЛЪ",
+  verification: verificationFromEnv(),
   icons: {
     icon: [
       { url: "/favicon.ico", sizes: "48x48" },
@@ -56,6 +79,8 @@ export const metadata: Metadata = {
   },
   manifest: "/site.webmanifest",
   openGraph: {
+    type: "website",
+    locale: "ru_RU",
     siteName: "ЦЕНТРЕАЛЪ",
     images: [OG_IMAGE],
   },
@@ -70,14 +95,18 @@ export const viewport: Viewport = {
   themeColor: "#2563EB",
 };
 
-export default function RootLayout({
+export default async function RootLayout({
   children,
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // Same cached text-block fetch the header already awaits (no extra request).
+  const agencyPhone = await fetchAgencyPhone();
   return (
     <html lang="ru" className={golosText.variable}>
       <body className="flex flex-col min-h-screen">
+        {/* Site-wide structured data: the agency and the website. */}
+        <JsonLd data={[buildOrganizationJsonLd(agencyPhone), buildWebSiteJsonLd()]} />
         <FavoritesProvider>
           <CompareProvider>
             {/* Renders nothing; arms the section reveal and the compact header.
@@ -98,6 +127,13 @@ export default function RootLayout({
               <Footer />
               <CompareBar />
             </SiteChrome>
+            {/* 152-ФЗ: banner on public pages; Metrica only after «Принять все»
+                and never on private pages (docs/claude/analytics.md).
+                Suspense: YandexMetrika reads useSearchParams. */}
+            <CookieBanner />
+            <Suspense fallback={null}>
+              <YandexMetrika />
+            </Suspense>
           </CompareProvider>
         </FavoritesProvider>
       </body>

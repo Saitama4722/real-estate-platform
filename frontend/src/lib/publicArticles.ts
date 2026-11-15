@@ -20,6 +20,8 @@ export interface PublicArticle {
   /** ArticleCategory slug ("" only for a stale cached payload without it). */
   category: string;
   publishedAt: string;
+  /** sitemap lastmod / JSON-LD dateModified; "" for a payload cached before it shipped. */
+  updatedAt: string;
   coverImage: string | null;
 }
 
@@ -33,6 +35,7 @@ interface ArticleRaw {
   conclusion?: string;
   category?: string;
   published_at: string;
+  updated_at?: string;
   cover_image: string | null;
 }
 
@@ -49,6 +52,7 @@ function mapArticleRaw(row: ArticleRaw): PublicArticle {
     conclusion: row.conclusion ?? "",
     category: row.category ?? "",
     publishedAt: row.published_at,
+    updatedAt: row.updated_at ?? "",
     coverImage: row.cover_image,
   };
 }

@@ -3,6 +3,7 @@ import type {
   PublicDistrictGuideDetail,
 } from "@/lib/publicDistrictGuides";
 import { siteOrigin } from "@/lib/articleSeo";
+import { buildArticleLd } from "@/lib/seo/structuredData";
 
 const TITLE_SUFFIX = " — ЦЕНТРЕАЛЪ";
 const MAX_DOC_TITLE_LEN = 70;
@@ -59,16 +60,12 @@ export function districtsIndexCanonicalUrl(): string {
 export function buildGuideJsonLd(
   guide: PublicDistrictGuideDetail,
 ): Record<string, unknown> {
-  const url = guideCanonicalUrl(guide.slug);
-  return {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: guide.title.trim(),
-    description: guide.excerpt.trim(),
+  return buildArticleLd({
+    url: guideCanonicalUrl(guide.slug),
+    headline: guide.title,
+    description: guide.excerpt,
     datePublished: guide.publishedAt,
-    mainEntityOfPage: { "@type": "WebPage", "@id": url },
-    url,
-    inLanguage: "ru-RU",
-    publisher: { "@type": "Organization", name: "ЦЕНТРЕАЛЪ" },
-  };
+    dateModified: guide.updatedAt,
+    image: guide.coverImage,
+  });
 }

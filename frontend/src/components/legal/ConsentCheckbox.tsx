@@ -3,6 +3,7 @@
 import { useId } from "react";
 import Link from "next/link";
 import { Checkbox } from "@/components/ui/checkbox";
+import { LEGAL_PATHS } from "@/config/legal";
 
 /**
  * 152-ФЗ personal-data consent checkbox for public forms that collect a name,
@@ -22,6 +23,13 @@ import { Checkbox } from "@/components/ui/checkbox";
  *   • it does NOT claim the data is unstored. It IS stored, for the realtor to
  *     act on — see the policy's §2/§5/§7. Never add a "мы ничего не храним"
  *     reassurance here; it would be false and worse than saying nothing.
+ */
+
+/**
+ * Since 2026-11-15 the consent is ALSO enforced server-side: both endpoints
+ * reject a submission without `personal_data_consent: true` and store the
+ * consent time, document version and IP (backend/common/personal_data_consent.py).
+ * The label links the SEPARATE consent document (/consent) and the policy.
  */
 
 /** Single source of truth for the validation message, so both forms match. */
@@ -63,10 +71,9 @@ export function ConsentCheckbox({
         aria-describedby={error ? errorId : undefined}
         label={
           <>
-            Я даю согласие на обработку моих персональных данных в соответствии
-            с{" "}
+            Я согласен на{" "}
             <Link
-              href="/privacy"
+              href={LEGAL_PATHS.consent}
               target="_blank"
               rel="noopener noreferrer"
               /* Opens in a NEW TAB deliberately: these forms live in modals and
@@ -74,7 +81,17 @@ export function ConsentCheckbox({
               className="text-brand no-underline shadow-[inset_0_-1px_0_rgba(26,95,224,.35)] hover:text-brand-hover"
               /* The link sits inside the <label>, so without this a click would
                  be forwarded to the checkbox and silently toggle consent while
-                 the policy opens in the other tab. */
+                 the document opens in the other tab. */
+              onClick={(e) => e.stopPropagation()}
+            >
+              обработку персональных данных
+            </Link>{" "}
+            и ознакомлен с{" "}
+            <Link
+              href={LEGAL_PATHS.privacy}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="text-brand no-underline shadow-[inset_0_-1px_0_rgba(26,95,224,.35)] hover:text-brand-hover"
               onClick={(e) => e.stopPropagation()}
             >
               Политикой обработки персональных данных

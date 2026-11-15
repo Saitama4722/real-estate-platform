@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { buildPageMetadata } from "@/lib/seo/site";
 import { Container } from "@/components/layout/container";
 import { articleCardDataFrom } from "@/components/articles/ArticleCard";
 import {
@@ -19,12 +20,12 @@ import {
 } from "@/lib/publicArticles";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return {
+  return buildPageMetadata({
     title: "Статьи о недвижимости — ЦЕНТРЕАЛЪ",
     description:
       "Материалы ЦЕНТРЕАЛЪ о покупке квартир, домов и участков в Краснодаре и Геленджике: советы покупателю и обзор рынка.",
-    alternates: { canonical: articlesIndexCanonicalUrl() },
-  };
+    path: new URL(articlesIndexCanonicalUrl() || "http://x/articles").pathname,
+  });
 }
 
 interface ArticlesPageProps {

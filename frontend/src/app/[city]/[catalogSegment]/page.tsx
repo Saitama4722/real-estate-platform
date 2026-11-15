@@ -57,6 +57,8 @@ export async function generateMetadata({
     catalogSegment,
 
     resolved: model.resolved,
+    // On an API outage keep the template description and never noindex.
+    items: model.fetchFailed ? undefined : model.filtered,
 
   });
 

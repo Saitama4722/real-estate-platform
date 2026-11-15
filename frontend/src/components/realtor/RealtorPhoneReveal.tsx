@@ -3,6 +3,7 @@
 import { useState } from "react";
 import { Icon, Icons } from "@/components/ui/icon";
 import { formatPhone, telHref } from "@/lib/phoneFormat";
+import { GOALS, reachGoal } from "@/lib/analytics";
 
 /**
  * «Позвонить» → swaps itself for the number as a `tel:` link.
@@ -59,7 +60,12 @@ export function RealtorPhoneReveal({
   return (
     <button
       type="button"
-      onClick={() => setRevealed(true)}
+      onClick={() => {
+        setRevealed(true);
+        // No API here: the number is already on the page, so the reveal itself
+        // is the completed action (docs/claude/analytics.md).
+        reachGoal(GOALS.showPhone, { source: "realtor" });
+      }}
       className={buttonClassName}
     >
       <Icon icon={Icons.Phone} size={20} className="shrink-0" />

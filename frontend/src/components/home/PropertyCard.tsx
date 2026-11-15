@@ -228,7 +228,9 @@ function PropertyCardComponent({
           <div className="relative h-full w-full">
             <img
               src={image}
-              alt=""
+              /* Meaningful alt from the listing's own data (type, size, place)
+                 — image search and screen readers. docs/claude/seo.md. */
+              alt={[title, location].filter(Boolean).join(", ")}
               className="h-full w-full object-cover transition-transform duration-[250ms] ease-out group-hover:scale-[1.04] motion-reduce:transition-none motion-reduce:group-hover:scale-100"
               loading="lazy"
               decoding="async"

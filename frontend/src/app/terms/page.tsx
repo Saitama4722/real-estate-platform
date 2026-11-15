@@ -1,17 +1,17 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { Container } from "@/components/layout/container";
-import { siteOrigin } from "@/lib/articleSeo";
+import { buildPageMetadata } from "@/lib/seo/site";
 import { PageHeading } from "@/components/layout/page-heading";
 import { Breadcrumbs } from "@/components/layout/breadcrumbs";
 
 export async function generateMetadata(): Promise<Metadata> {
-  return {
+  return buildPageMetadata({
     title: "Пользовательское соглашение — ЦЕНТРЕАЛЪ",
     description:
       "Условия использования сайта ЦЕНТРЕАЛЪ: информационный характер материалов, формы обратной связи и ограничение ответственности.",
-    alternates: { canonical: `${siteOrigin()}/terms` },
-  };
+    path: "/terms",
+  });
 }
 
 export default function TermsPage() {

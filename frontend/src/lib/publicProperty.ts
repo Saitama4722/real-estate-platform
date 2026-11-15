@@ -34,6 +34,8 @@ export interface PublicPropertyDetail {
   short_description: string;
   description: string;
   updated_at: string;
+  /** JSON-LD datePosted. Optional: absent in payloads cached before 2026-11-15. */
+  published_at?: string | null;
   city: PublicLocationShort | null;
   district: PublicLocationShort | null;
   /** Микрорайон. The detail API has always sent it; the page never read it. */
@@ -140,23 +142,85 @@ export function getPublicApiBaseUrl(): string {
   return devFallback();
 }
 
-export async function fetchPublicPropertyBySlug(
-  slug: string,
-): Promise<PublicPropertyDetail | null> {
+/**
+ * What the detail API returns for an ARCHIVED listing (sold / taken off sale):
+ * no price, photos, address or realtor — see PropertyArchivedPublicSerializer.
+ */
+export interface PublicPropertyArchived {
+  id: number;
+  slug: string | null;
+  property_type: PublicPropertyDetail["property_type"];
+  deal_type: string;
+  city: PublicLocationShort | null;
+  district: PublicLocationShort | null;
+  apartment_details: { rooms: number; area_total: string; floor: number; floors_total: number | null } | null;
+  house_details: { house_area: string; land_area: string; floors_total: number } | null;
+  land_plot_details: { land_area: string } | null;
+  commercial_details: { commercial_type: string | null; area_total: string; floor: number | null; floors_total: number | null } | null;
+  is_archived: true;
+}
+
+export type PublicPropertyPage =
+  | { kind: "published"; data: PublicPropertyDetail }
+  | { kind: "archived"; data: PublicPropertyArchived };
+
+type FetchOutcome =
+  | { ok: true; body: PublicPropertyDetail | PublicPropertyArchived }
+  | { ok: false; notFound: boolean };
+
+async function fetchPropertyDetailRaw(slug: string): Promise<FetchOutcome> {
   const enc = encodeURIComponent(slug);
   const url = `${getPublicApiBaseUrl()}/properties/${enc}/`;
   try {
     const res = await fetch(url, { next: { revalidate: 60 } });
-    if (res.status === 404) return null;
+    if (res.status === 404) return { ok: false, notFound: true };
     if (!res.ok) {
-      console.error("[fetchPublicPropertyBySlug] HTTP", res.status, url);
-      return null;
+      console.error("[fetchPublicProperty] HTTP", res.status, url);
+      return { ok: false, notFound: false };
     }
-    return (await res.json()) as PublicPropertyDetail;
+    return { ok: true, body: await res.json() };
   } catch (e) {
-    console.error("[fetchPublicPropertyBySlug]", url, e);
-    return null;
+    console.error("[fetchPublicProperty]", url, e);
+    return { ok: false, notFound: false };
   }
+}
+
+function isArchivedPayload(
+  body: PublicPropertyDetail | PublicPropertyArchived,
+): body is PublicPropertyArchived {
+  return (body as PublicPropertyArchived).is_archived === true;
+}
+
+/**
+ * A PUBLISHED listing, or null. Archived listings are null here on purpose:
+ * /favorites and /compare hydrate cards through this function and need the
+ * full payload (photos, price). Only the property page handles archived.
+ */
+export async function fetchPublicPropertyBySlug(
+  slug: string,
+): Promise<PublicPropertyDetail | null> {
+  const r = await fetchPropertyDetailRaw(slug);
+  if (!r.ok || isArchivedPayload(r.body)) return null;
+  return r.body;
+}
+
+/**
+ * For app/catalog/[slug]: published → full page; archived → 200 + noindex
+ * «снят с продажи» page; null → real 404 (deleted, draft, never existed).
+ * ⚠ An API OUTAGE throws instead of returning null, so it becomes a 500 and
+ * never a 404 that would tell crawlers a live listing is gone.
+ */
+export async function fetchPublicPropertyPage(
+  slug: string,
+): Promise<PublicPropertyPage | null> {
+  const r = await fetchPropertyDetailRaw(slug);
+  if (!r.ok) {
+    if (r.notFound) return null;
+    throw new Error(`[fetchPublicPropertyPage] API unavailable for ${slug}`);
+  }
+  return isArchivedPayload(r.body)
+    ? { kind: "archived", data: r.body }
+    : { kind: "published", data: r.body };
 }
 
 /**

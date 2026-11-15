@@ -1,4 +1,5 @@
 import type { Metadata } from "next";
+import { cache } from "react";
 import { notFound } from "next/navigation";
 import { MapPin } from "lucide-react";
 import { Container } from "@/components/layout/container";
@@ -16,61 +17,88 @@ import { PropertyPriceCard } from "@/components/property/PropertyPriceCard";
 import { PropertyContactBlock } from "@/components/property/PropertyContactBlock";
 import { PropertyMapWrapper } from "@/components/property/PropertyMapWrapper";
 import { SimilarProperties } from "@/components/property/SimilarProperties";
+import { ArchivedPropertyView } from "@/components/property/ArchivedPropertyView";
 import {
+  buildArchivedPropertyDescription,
+  buildArchivedPropertyTitle,
   buildPropertyH1,
   buildPropertyMetaDescription,
   buildPropertyPageTitle,
-  propertyPageCanonicalUrl,
+  buildPropertyPhotoAltBase,
 } from "@/lib/propertySeo";
 import { buildPropertyJsonLd } from "@/lib/propertyStructuredData";
-import {
-  buildPropertyBreadcrumbs,
-  buildBreadcrumbJsonLd,
-} from "@/lib/propertyBreadcrumbs";
+import { buildPropertyBreadcrumbs } from "@/lib/propertyBreadcrumbs";
 import { hasPublicGeoStrings } from "@/lib/mapCoordinates";
-import {
-  fetchPublicPropertyBySlug,
-  mapPublicDetailToCatalogItem,
-} from "@/lib/publicProperty";
+import { fetchPublicPropertyPage, mapPublicDetailToCatalogItem } from "@/lib/publicProperty";
 import { JsonLd } from "@/components/seo/JsonLd";
+import { buildPageMetadata } from "@/lib/seo/site";
 
 interface PropertyPageProps {
   params: Promise<{ slug: string }>;
 }
 
+/** One API round-trip per request for metadata + page. */
+const loadPropertyPage = cache((slug: string) => fetchPublicPropertyPage(slug));
+
+/*
+ * Indexing rules (docs/claude/seo.md):
+ *   published → 200, indexable, self-canonical, RealEstateListing JSON-LD;
+ *   archived  → 200 + noindex,follow, «снят с продажи», similar objects;
+ *   anything else (deleted, draft, unknown) → a real 404 via notFound().
+ * notFound() is thrown from generateMetadata too: without it Next 15 sent the
+ * 404 as an empty `__next_error__` shell (no <html lang>, no <h1>).
+ */
 export async function generateMetadata({ params }: PropertyPageProps): Promise<Metadata> {
   const { slug } = await params;
-  const raw = await fetchPublicPropertyBySlug(slug);
-  if (!raw) {
-    return { title: "Объект не найден" };
-  }
-  const pathSlug = (raw.slug ?? slug).trim();
-  const canonical = propertyPageCanonicalUrl(pathSlug);
+  const page = await loadPropertyPage(slug);
+  if (!page) notFound();
+  const pathSlug = (page.data.slug ?? slug).trim();
+  const path = `/catalog/${pathSlug}`;
 
-  return {
+  if (page.kind === "archived") {
+    return buildPageMetadata({
+      title: buildArchivedPropertyTitle(page.data),
+      description: buildArchivedPropertyDescription(page.data),
+      path,
+      noindex: true,
+      follow: true,
+    });
+  }
+
+  const raw = page.data;
+  const main = raw.photos.find((p) => p.url);
+  return buildPageMetadata({
     title: buildPropertyPageTitle(raw),
     description: buildPropertyMetaDescription(raw),
-    alternates: { canonical },
-  };
+    path,
+    image: main?.url
+      ? { url: main.large || main.url, alt: buildPropertyH1(raw) }
+      : undefined,
+  });
 }
 
 export default async function PropertyPage({ params }: PropertyPageProps) {
   const { slug } = await params;
-  const raw = await fetchPublicPropertyBySlug(slug);
-  if (!raw) {
+  const page = await loadPropertyPage(slug);
+  if (!page) {
     notFound();
   }
 
+  if (page.kind === "archived") {
+    return <ArchivedPropertyView data={page.data} slug={(page.data.slug ?? slug).trim()} />;
+  }
+
+  const raw = page.data;
   const pathSlug = (raw.slug ?? slug).trim();
   const property = mapPublicDetailToCatalogItem(raw, pathSlug);
   const h1 = buildPropertyH1(raw);
   const jsonLd = buildPropertyJsonLd(raw, pathSlug);
+  // The BreadcrumbList JSON-LD is emitted by <Breadcrumbs> from these items.
   const breadcrumbItems = buildPropertyBreadcrumbs(property);
-  const breadcrumbJsonLd = buildBreadcrumbJsonLd(breadcrumbItems);
 
   return (
     <div className="py-6 md:py-8">
-      <JsonLd data={[jsonLd, breadcrumbJsonLd]} />
+      <JsonLd data={jsonLd} />
       <Container>
         <Breadcrumbs items={breadcrumbItems} />
 
@@ -112,6 +140,7 @@ export default async function PropertyPage({ params }: PropertyPageProps) {
               mainImage={property.image}
               isPriceReduced={property.isPriceReduced}
               title={property.location}
+              altBase={buildPropertyPhotoAltBase(raw)}
             />
           </div>
 

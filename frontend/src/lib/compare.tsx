@@ -8,6 +8,7 @@ import {
   useMemo,
   useState,
 } from "react";
+import { GOALS, reachGoal } from "@/lib/analytics";
 
 /**
  * Client-only "Сравнение" (compare) store for the public catalog.
@@ -186,6 +187,8 @@ export function CompareProvider({ children }: { children: React.ReactNode }) {
         writeToStorage(next);
         return next;
       });
+      // Only reached on a real add (removal and both refusals returned above).
+      reachGoal(GOALS.compareAdd, { type });
       return OK;
     },
     [entries, removeCompare],

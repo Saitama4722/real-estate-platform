@@ -323,7 +323,8 @@ export function AddressPicker({
               active >= 0 ? `${listId}-opt-${active}` : undefined
             }
             aria-invalid={error ? true : undefined}
-            className="ctr-control ctr-control--icon-left ctr-control--icon-right block"
+            // Webvisor: the owner's address is personal data.
+            className="ctr-control ctr-control--icon-left ctr-control--icon-right block ym-hide-content ym-disable-keys"
           />
           {loading && (
             <Loader2
