@@ -101,6 +101,18 @@ Set up 2026-11-15 (full SEO pass). Analytics and consent live in `analytics.md`.
 `content` value), rendered by `metadata.verification` in `app/layout.tsx`. Empty =
 no tag. They are build args too: change → `up -d --build --no-deps frontend`.
 
+### ⛔ Google Search Console: the HTML verification FILE — never delete it
+
+`frontend/public/google153f63facb2fd811.html`, served at
+`https://centreal.ru/google153f63facb2fd811.html` (200, text/html), body exactly
+`google-site-verification: google153f63facb2fd811.html` (+ newline). Added
+2026-11-15 (HTML-file method). **Google re-checks it periodically: deleting,
+renaming or editing it silently drops the site's verification.** It must stay
+not redirected, not under a Disallow prefix, and out of the sitemap (pinned by
+`src/lib/seo/verificationFile.test.ts`). It lives in `public/`, so a change
+needs `up -d --build --no-deps frontend`. A future cleanup of `public/` (e.g.
+the unused `next.svg` / `vercel.svg`) must skip it.
+
 ## HTTPS
 
 Caddy sends `Strict-Transport-Security: max-age=31536000` from the domain block.
