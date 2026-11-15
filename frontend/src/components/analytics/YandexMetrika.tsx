@@ -22,10 +22,16 @@ import {
  * The official Yandex Metrica tag, loaded ONLY after «Принять все» and never
  * on private pages (docs/claude/analytics.md).
  *
- * SPA hits without doubles: the counter is initialised with `defer: true`
- * (no automatic hit); the inline snippet itself sends the hit for the page it
- * loads on and records that URL; the route-change effect sends a hit only for
- * a URL different from the last one sent.
+ * Loader URL and init options follow the OFFICIAL snippet Yandex issues for
+ * the counter (tag.js?id=…, ssr, webvisor, clickmap, referrer, url,
+ * accurateTrackBounce, trackLinks; ecommerce omitted, there is none). What we
+ * deliberately do NOT take from it: running unconditionally, and the
+ * <noscript> pixel — both would track before/without consent.
+ *
+ * SPA hits without doubles: `init` sends the counter's own first hit for the
+ * page the tag loads on (url/referrer passed explicitly) and the snippet
+ * records that URL; the route-change effect sends one `hit` only for a URL
+ * different from the last one sent, so the first load is never counted twice.
  *
  * Leaving the public site for a private page after the tag was loaded triggers
  * ONE full reload, so the CRM/cabinet page starts without the tag and Webvisor
@@ -40,23 +46,25 @@ declare global {
   }
 }
 
+export function metrikaTagUrl(id: number): string {
+  return `https://mc.yandex.ru/metrika/tag.js?id=${id}`;
+}
+
 export function metrikaSnippet(id: number): string {
-  const opts = JSON.stringify({
-    defer: true,
-    clickmap: true,
-    trackLinks: true,
-    accurateTrackBounce: true,
-    webvisor: true,
-  });
+  // Same options as the official snippet; referrer/url are JS expressions,
+  // so this object literal is written out rather than JSON.stringify'd.
+  const opts =
+    "{ssr:true,webvisor:true,clickmap:true,referrer:document.referrer,url:location.href," +
+    "accurateTrackBounce:true,trackLinks:true}";
   return [
     '(function(m,e,t,r,i,k,a){m[i]=m[i]||function(){(m[i].a=m[i].a||[]).push(arguments)};',
     "m[i].l=1*new Date();",
     "for(var j=0;j<document.scripts.length;j++){if(document.scripts[j].src===r){return;}}",
     "k=e.createElement(t),a=e.getElementsByTagName(t)[0],k.async=1,k.src=r,a.parentNode.insertBefore(k,a)})",
-    '(window,document,"script","https://mc.yandex.ru/metrika/tag.js","ym");',
-    `ym(${id},"init",${opts});`,
+    `(window,document,"script",${JSON.stringify(metrikaTagUrl(id))},"ym");`,
+    // init sends the first hit itself; remember its URL so the route effect skips it.
     `window.__centrealYmLoaded=true;window.__centrealYmLastUrl=location.href;`,
-    `ym(${id},"hit",location.href,{title:document.title,referer:document.referrer});`,
+    `ym(${id},"init",${opts});`,
   ].join("");
 }
 

@@ -58,11 +58,20 @@ describe("<YandexMetrika>", () => {
     act(() => writeConsent("all"));
     const s = tag()?.textContent ?? "";
     expect(s).toContain('ym(1234567,"init"');
-    for (const opt of ['"defer":true', '"clickmap":true', '"trackLinks":true', '"accurateTrackBounce":true', '"webvisor":true']) {
+    // Official-snippet options (ecommerce deliberately omitted).
+    for (const opt of [
+      "ssr:true", "webvisor:true", "clickmap:true", "referrer:document.referrer",
+      "url:location.href", "accurateTrackBounce:true", "trackLinks:true",
+    ]) {
       expect(s).toContain(opt);
     }
-    expect(s.match(/"hit"/g)).toHaveLength(1);
-    expect(s).toContain("https://mc.yandex.ru/metrika/tag.js");
+    expect(s).not.toContain("defer");
+    expect(s).not.toContain("ecommerce");
+    // init sends the first hit itself: no extra manual hit → no double count.
+    expect(s).not.toMatch(/"hit"/);
+    expect(s).toContain('"https://mc.yandex.ru/metrika/tag.js?id=1234567"');
+    // Last-URL marker is set BEFORE init, so the route effect skips the first page.
+    expect(s.indexOf("__centrealYmLastUrl=location.href")).toBeLessThan(s.indexOf('"init"'));
   });
 
   it("is never present on private pages, even with consent", () => {

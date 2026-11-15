@@ -16,11 +16,17 @@ pixel, tag manager or chat widget without the owner's decision.
   `app/layout.tsx` inside `<Suspense>` (it reads `useSearchParams`).
 - Loads ONLY when: counter set AND consent cookie = `all` AND the page is public
   (`isPrivatePath` in `src/lib/analytics.ts`: `/crm`, `/account`, `/admin`, `/api`).
-- Options: `clickmap`, `trackLinks`, `accurateTrackBounce`, `webvisor` = true,
-  `defer: true` (no automatic hit).
-- Hits: the inline snippet sends the hit for the page it loads on; every later
-  App Router navigation sends one `hit` with the previous URL as referer, skipping
-  an unchanged URL → no double hit on first load.
+- Counter **114261607** (set in `deploy/.env.prod` 2026-11-15).
+- Loader and options = the OFFICIAL snippet Yandex issues for the counter:
+  `https://mc.yandex.ru/metrika/tag.js?id=<id>`, init `{ssr, webvisor, clickmap,
+  referrer: document.referrer, url: location.href, accurateTrackBounce,
+  trackLinks}`; `ecommerce` omitted (no e-commerce). ⛔ Never paste Yandex's raw
+  snippet (it runs without consent) and never add its `<noscript>` pixel (it
+  tracks with JS off, i.e. without consent).
+- Hits: `init` sends the counter's own hit for the page the tag loads on; the
+  snippet records that URL first, and every later App Router navigation sends one
+  `hit` with the previous URL as referer, skipping an unchanged URL → exactly one
+  hit per page, no double hit on first load.
 - Leaving for a private page after the tag loaded → one full reload, so the CRM
   page starts without the tag and Webvisor cannot record it. Withdrawing consent
   → Metrica cookies deleted + reload.
