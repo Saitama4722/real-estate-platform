@@ -101,6 +101,16 @@ Set up 2026-11-15 (full SEO pass). Analytics and consent live in `analytics.md`.
 `content` value), rendered by `metadata.verification` in `app/layout.tsx`. Empty =
 no tag. They are build args too: change → `up -d --build --no-deps frontend`.
 
+### ⛔ Yandex Webmaster: the HTML verification FILE — never delete it
+
+`frontend/public/yandex_2b076863d79e7840.html`, served at
+`https://centreal.ru/yandex_2b076863d79e7840.html` (200, text/html), body exactly
+the 6-line HTML Yandex issued with `<body>Verification: 2b076863d79e7840</body>`
+(LF line endings). Added 2026-11-15. **Yandex re-checks it: deleting or editing
+it drops the site from Webmaster.** Same rules as the Google file below; both
+are pinned by `verificationFile.test.ts` and marked `-text` in `.gitattributes`
+so git never rewrites their line endings.
+
 ### ⛔ Google Search Console: the HTML verification FILE — never delete it
 
 `frontend/public/google153f63facb2fd811.html`, served at

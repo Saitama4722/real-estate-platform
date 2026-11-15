@@ -1,0 +1,4 @@
+# Search-engine verification files must be served byte-exact: never convert
+# their line endings (core.autocrlf=true on the Windows PCs). docs/claude/seo.md
+frontend/public/google*.html -text
+frontend/public/yandex_*.html -text
