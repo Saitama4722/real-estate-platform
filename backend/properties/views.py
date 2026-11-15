@@ -45,6 +45,7 @@ from properties.serializers import (
     CrmPropertyVideoWriteSerializer,
     CrmPropertyWriteSerializer,
     DuplicateCheckSerializer,
+    PropertyArchivedPublicSerializer,
     PropertyDetailSerializer,
     PropertyListSerializer,
 )
@@ -325,12 +326,51 @@ class PropertyViewSet(ReadOnlyModelViewSet):
         if lookup is None:
             raise Http404
         s = str(lookup)
-        if s.isdigit():
+        # isascii: "²" and other Unicode digits pass isdigit() but int() raises.
+        if s.isascii() and s.isdigit():
             obj = get_object_or_404(queryset, pk=int(s))
         else:
             obj = get_object_or_404(queryset, slug=s)
         self.check_object_permissions(self.request, obj)
         return obj
+
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Published listing → the full detail. ARCHIVED listing (sold / taken off
+        sale) → a minimal payload with `is_archived: true`, so the page can answer
+        200 + noindex with «снят с продажи» instead of a 404 (SEO policy,
+        docs/claude/seo.md). Draft, moderation and deleted rows stay a real 404.
+        Only `retrieve` does this: list, reveal_phone and lead validation still
+        see published rows only.
+        """
+        try:
+            return super().retrieve(request, *args, **kwargs)
+        except Http404:
+            archived = self._archived_object()
+            if archived is None:
+                raise
+            data = PropertyArchivedPublicSerializer(
+                archived, context=self.get_serializer_context()
+            ).data
+            return Response(data)
+
+    def _archived_object(self):
+        s = str(self.kwargs.get(self.lookup_field) or "")
+        if not s:
+            return None
+        qs = Property.objects.filter(status=PropertyStatus.ARCHIVED).select_related(
+            "city",
+            "district",
+            "apartment_details",
+            "house_details",
+            "land_plot_details",
+            "commercial_details",
+        )
+        # SLUG only, never the numeric id: archive is also the CRM soft delete,
+        # and sequential ids would let anyone enumerate removed listings.
+        if s.isascii() and s.isdigit():
+            return None
+        return qs.filter(slug=s).first()
 
     def get_serializer_class(self):
         if self.action == "retrieve":

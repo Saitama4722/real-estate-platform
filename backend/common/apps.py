@@ -47,3 +47,6 @@ class CommonConfig(AppConfig):
             )
         except Exception:  # noqa: BLE001
             pass
+
+        # IndexNow receivers (post_save / post_delete of public content).
+        from common import indexnow_signals  # noqa: F401

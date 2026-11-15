@@ -290,6 +290,7 @@ class EnqueueNeverBlocksLeadSavingTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": cap.data["captcha_id"],
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )

@@ -192,7 +192,7 @@ class DistrictGuideListSerializer(_GuideCommonMixin, serializers.ModelSerializer
     class Meta:
         model = DistrictGuide
         fields = [
-            "slug", "title", "excerpt", "published_at",
+            "slug", "title", "excerpt", "published_at", "updated_at",
             "cover_image", "city", "catalog_param", "catalog_slug",
             "word_count",
         ]
@@ -202,7 +202,7 @@ class DistrictGuideDetailSerializer(_GuideCommonMixin, serializers.ModelSerializ
     class Meta:
         model = DistrictGuide
         fields = [
-            "slug", "title", "excerpt", "published_at",
+            "slug", "title", "excerpt", "published_at", "updated_at",
             "intro", "housing", "infrastructure", "audience", "caveats",
             "conclusion",
             "cover_image", "city", "catalog_param", "catalog_slug",

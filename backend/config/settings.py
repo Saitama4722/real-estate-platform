@@ -353,6 +353,21 @@ CELERY_BEAT_SCHEDULE = {
 # No trailing slash. Override per environment via the SITE_URL env var.
 SITE_URL = os.environ.get("SITE_URL", "https://centreal.ru").rstrip("/")
 
+# --- IndexNow (Yandex, Bing) — common/indexnow.py, docs/claude/seo.md ---
+# Key from deploy/.env.prod; Caddy serves it as https://<host>/<key>.txt.
+# Empty key = IndexNow off. Sends only from deployed processes, unless
+# INDEXNOW_FORCE_ENABLE=1 (manual check).
+INDEXNOW_KEY = os.environ.get("INDEXNOW_KEY", "").strip()
+INDEXNOW_FORCE_ENABLE = os.environ.get("INDEXNOW_FORCE_ENABLE", "").strip().lower() in (
+    "1",
+    "true",
+    "yes",
+)
+INDEXNOW_ENDPOINTS = [
+    "https://yandex.com/indexnow",
+    "https://www.bing.com/indexnow",
+]
+
 # --- Lead notifications (Telegram) ---
 # Master switch for outbound lead notifications. When False, no notification is
 # sent regardless of the Telegram credentials below.

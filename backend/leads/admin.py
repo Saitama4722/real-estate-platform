@@ -124,7 +124,14 @@ class LeadAdmin(admin.ModelAdmin):
     list_filter = ("status", "priority", "source")
     search_fields = ("client_name", "client_phone", "id")
     raw_id_fields = ("property", "assigned_realtor", "agency")
-    readonly_fields = ("created_at", "updated_at")
+    # The consent record is evidence: shown, never editable.
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "personal_data_consent_at",
+        "personal_data_consent_version",
+        "personal_data_consent_ip",
+    )
     fieldsets = (
         (
             "Клиент",
@@ -137,6 +144,16 @@ class LeadAdmin(admin.ModelAdmin):
         (
             "Привязки",
             {"fields": ("property", "agency", "assigned_realtor")},
+        ),
+        (
+            "Согласие на обработку персональных данных (152-ФЗ)",
+            {
+                "fields": (
+                    "personal_data_consent_at",
+                    "personal_data_consent_version",
+                    "personal_data_consent_ip",
+                )
+            },
         ),
         ("Даты", {"fields": ("created_at", "updated_at")}),
     )

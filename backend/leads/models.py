@@ -1,12 +1,12 @@
 from django.conf import settings
 from django.db import models
 
-from common.models import BaseTimestampedModel
+from common.models import BaseTimestampedModel, PersonalDataConsentFields
 
 from .choices import LeadActionType, LeadPriority, LeadSource, LeadStatus
 
 
-class Lead(BaseTimestampedModel):
+class Lead(PersonalDataConsentFields, BaseTimestampedModel):
     property = models.ForeignKey(
         "properties.Property",
         on_delete=models.SET_NULL,

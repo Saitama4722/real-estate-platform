@@ -99,6 +99,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": "99999",
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -116,6 +117,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Общий вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -144,6 +146,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Интересует этот объект",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -167,6 +170,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Хочу узнать подробности",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -188,6 +192,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -205,6 +210,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "я" * 301,
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -223,6 +229,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": message,
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -243,6 +250,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -260,6 +268,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -277,6 +286,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -294,6 +304,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -316,6 +327,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -336,6 +348,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": str(a + b),
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -353,6 +366,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": ans,
+                "personal_data_consent": True,
             },
             format="json",
         )
@@ -365,6 +379,7 @@ class PublicLeadCaptchaAndCreateTests(TestCase):
                 "client_message": "Вопрос",
                 "captcha_id": captcha_id,
                 "captcha_answer": ans,
+                "personal_data_consent": True,
             },
             format="json",
         )

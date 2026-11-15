@@ -2,13 +2,13 @@ from django.conf import settings
 from django.db import models, transaction
 
 from common.image_compression import compress_to_max_edge, validate_image_upload
-from common.models import BaseTimestampedModel
+from common.models import BaseTimestampedModel, PersonalDataConsentFields
 from common.upload_paths import UniqueUploadTo
 
 from .choices import SaleRequestPropertyType, SaleRequestStatus
 
 
-class SaleRequest(BaseTimestampedModel):
+class SaleRequest(PersonalDataConsentFields, BaseTimestampedModel):
     """
     Owner-submitted "Продать недвижимость" request from the public site.
 

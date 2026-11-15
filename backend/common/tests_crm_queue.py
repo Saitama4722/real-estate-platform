@@ -197,6 +197,7 @@ class NotificationFanOutTests(QueueTestBase):
             "client_message": "Хочу узнать подробности",
             "captcha_id": r.data["captcha_id"],
             "captcha_answer": str(a + b),
+            "personal_data_consent": True,
         }
         with mock.patch("leads.tasks.send_lead_telegram_notification.delay") as tg:
             with self.captureOnCommitCallbacks(execute=True):

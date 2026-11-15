@@ -3,6 +3,7 @@ import re
 from django.core.cache import cache
 from rest_framework import serializers
 
+from common.personal_data_consent import PersonalDataConsentSerializerMixin
 from leads.choices import LeadSource, LeadStatus
 from leads.models import Lead, LeadActionLog, LeadComment, LeadNote, LeadStatusHistory
 from properties.choices import PropertyStatus
@@ -38,7 +39,9 @@ _CAPTCHA_CACHE_KEY = "lead_captcha:{}"
 _CAPTCHA_CACHE_TIMEOUT = 600
 
 
-class PublicLeadCreateSerializer(serializers.ModelSerializer):
+class PublicLeadCreateSerializer(
+    PersonalDataConsentSerializerMixin, serializers.ModelSerializer
+):
     captcha_id = serializers.UUIDField(write_only=True)
     captcha_answer = serializers.CharField(
         write_only=True,
@@ -68,6 +71,7 @@ class PublicLeadCreateSerializer(serializers.ModelSerializer):
             "assigned_realtor_crm_id",
             "captcha_id",
             "captcha_answer",
+            "personal_data_consent",
             "source",
             "status",
             "created_at",
@@ -173,6 +177,9 @@ class PublicLeadCreateSerializer(serializers.ModelSerializer):
         # Не модельное поле — резолвится в perform_create во view; убираем перед
         # созданием, иначе ModelSerializer.create() передаст его в Lead(**data).
         validated_data.pop("assigned_realtor_crm_id", None)
+        validated_data.pop("personal_data_consent", None)
+        # 152-ФЗ: when, which document version, from which IP.
+        validated_data.update(self.consent_record())
         validated_data["source"] = LeadSource.WEBSITE
         validated_data.setdefault("status", LeadStatus.NEW)
         return super().create(validated_data)
@@ -290,8 +297,16 @@ class CrmLeadDetailSerializer(serializers.ModelSerializer):
             "comments",
             "notes",
             "status_history",
+            # 152-ФЗ consent record (time + document version; the IP stays in
+            # Django admin only). Empty for leads created before 2026-11-15.
+            "personal_data_consent_at",
+            "personal_data_consent_version",
             "created_at",
             "updated_at",
+        ]
+        read_only_fields = [
+            "personal_data_consent_at",
+            "personal_data_consent_version",
         ]
 
     def get_client_phone(self, obj):

@@ -446,6 +446,8 @@ class PropertyDetailSerializer(serializers.ModelSerializer):
             "public_latitude",
             "public_longitude",
             "updated_at",
+            # JSON-LD datePosted on the property page.
+            "published_at",
             "assigned_realtor",
             "apartment_details",
             "house_details",
@@ -456,6 +458,48 @@ class PropertyDetailSerializer(serializers.ModelSerializer):
             "price_history",
             "is_price_reduced",
             "is_new",
+        ]
+
+
+class PropertyArchivedPublicSerializer(serializers.ModelSerializer):
+    """
+    What the public page of an ARCHIVED listing may show (2026-11-15).
+
+    The page answers 200 + noindex with «снят с продажи» and similar objects,
+    so an old link or a search result does not dead-end in a 404. Archiving is
+    also the CRM's soft delete (it needs `delete_property`), and an owner may
+    have asked for the listing to come down, so this is DELIBERATELY minimal:
+    type, size and city/district for the heading and the similar-objects block.
+    ⛔ No price, photos, address, coordinates, description or realtor here.
+    """
+
+    city = CityShortSerializer(read_only=True, allow_null=True)
+    district = DistrictShortSerializer(read_only=True, allow_null=True)
+    apartment_details = ApartmentDetailsPublicSerializer(read_only=True, allow_null=True)
+    house_details = HouseDetailsPublicSerializer(read_only=True, allow_null=True)
+    land_plot_details = LandPlotDetailsPublicSerializer(read_only=True, allow_null=True)
+    commercial_details = CommercialDetailsPublicSerializer(
+        read_only=True, allow_null=True
+    )
+    is_archived = serializers.SerializerMethodField()
+
+    def get_is_archived(self, obj) -> bool:
+        return True
+
+    class Meta:
+        model = Property
+        fields = [
+            "id",
+            "slug",
+            "property_type",
+            "deal_type",
+            "city",
+            "district",
+            "apartment_details",
+            "house_details",
+            "land_plot_details",
+            "commercial_details",
+            "is_archived",
         ]
 
 

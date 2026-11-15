@@ -24,3 +24,15 @@ def purge_old_crm_notifications() -> int:
     deleted, _ = CrmNotification.objects.filter(created_at__lt=cutoff).delete()
     logger.info("purge_old_crm_notifications deleted=%s cutoff=%s", deleted, cutoff.isoformat())
     return deleted
+
+
+@shared_task(name="common.submit_indexnow_urls", rate_limit="10/m", ignore_result=True)
+def submit_indexnow_urls(urls: list[str]) -> dict:
+    """One IndexNow batch (common/indexnow.py). Failures are logged, never retried."""
+    from common import indexnow
+
+    try:
+        return indexnow.submit(list(urls or []))
+    except Exception:  # noqa: BLE001 - must never surface
+        logger.exception("INDEXNOW_TASK_FAILED urls=%s", urls)
+        return {}

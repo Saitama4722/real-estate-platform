@@ -30,6 +30,8 @@ class ArticlePublicSerializer(serializers.ModelSerializer):
             "conclusion",
             "category",
             "published_at",
+            # sitemap <lastmod> and JSON-LD dateModified.
+            "updated_at",
             "cover_image",
         ]
 

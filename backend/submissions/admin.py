@@ -32,6 +32,10 @@ class SaleRequestAdmin(admin.ModelAdmin):
         "converted_by",
         "assigned_at",
         "assigned_by",
+        # The consent record is evidence: shown, never editable.
+        "personal_data_consent_at",
+        "personal_data_consent_version",
+        "personal_data_consent_ip",
     )
     autocomplete_fields = ("city", "district", "neighborhood", "converted_property")
     inlines = [SaleRequestPhotoInline]
@@ -53,6 +57,16 @@ class SaleRequestAdmin(admin.ModelAdmin):
                     "converted_property",
                     "converted_at",
                     "converted_by",
+                )
+            },
+        ),
+        (
+            "Согласие на обработку персональных данных (152-ФЗ)",
+            {
+                "fields": (
+                    "personal_data_consent_at",
+                    "personal_data_consent_version",
+                    "personal_data_consent_ip",
                 )
             },
         ),

@@ -11,6 +11,7 @@ from common.image_compression import (
 )
 from common.city_bounds import SERVED_CITIES, city_for_point
 from common.media_urls import media_url
+from common.personal_data_consent import PersonalDataConsentSerializerMixin
 from locations.models import City, District, Neighborhood
 
 from .choices import SaleRequestStatus
@@ -45,7 +46,9 @@ class SaleRequestPhotoPublicSerializer(serializers.Serializer):
         return media_url(obj.image)
 
 
-class PublicSaleRequestCreateSerializer(serializers.ModelSerializer):
+class PublicSaleRequestCreateSerializer(
+    PersonalDataConsentSerializerMixin, serializers.ModelSerializer
+):
     """
     Public "Продать недвижимость" submission.
 
@@ -109,6 +112,7 @@ class PublicSaleRequestCreateSerializer(serializers.ModelSerializer):
             "photos",
             "captcha_id",
             "captcha_answer",
+            "personal_data_consent",
             "status",
         ]
         # id + status are all the public caller ever reads back. owner_phone is
@@ -257,6 +261,9 @@ class PublicSaleRequestCreateSerializer(serializers.ModelSerializer):
 
     def create(self, validated_data):
         photos = validated_data.pop("photos", [])
+        validated_data.pop("personal_data_consent", None)
+        # 152-ФЗ: when, which document version, from which IP.
+        validated_data.update(self.consent_record())
         sale_request = SaleRequest.objects.create(**validated_data)
         for i, image in enumerate(photos):
             SaleRequestPhoto.objects.create(
@@ -419,8 +426,16 @@ class CrmSaleRequestDetailSerializer(_CrmSaleRequestQueueMixin, serializers.Mode
             "converted_property_pid",
             "converted_at",
             "photos",
+            # 152-ФЗ consent record (time + document version; the IP stays in
+            # Django admin only). Empty for requests created before 2026-11-15.
+            "personal_data_consent_at",
+            "personal_data_consent_version",
             "created_at",
             "updated_at",
+        ]
+        read_only_fields = [
+            "personal_data_consent_at",
+            "personal_data_consent_version",
         ]
 
     def get_converted_property_pid(self, obj):
