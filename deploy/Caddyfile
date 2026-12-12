@@ -41,7 +41,13 @@
 	rewrite @api_no_slash {path}/?{query}
 
 	handle /api/* {
-		reverse_proxy backend:8000
+		# Buffer request bodies (up to 64 MiB) before they reach gunicorn: a
+		# sync worker is killed after --timeout 60 s, and a slow phone uploading
+		# the sale form's 30 photos (~30 MB) in one POST must not hold it that
+		# long (2026-12-12). Bigger bodies still stream through unbuffered.
+		reverse_proxy backend:8000 {
+			request_buffers 64MiB
+		}
 	}
 
 	# --- Django admin + its static files (WhiteNoise in the backend) -----------

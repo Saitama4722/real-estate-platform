@@ -348,7 +348,7 @@ class CrmSaleRequestViewSet(
         start = 0
         copied = 0
         # Never copy past the per-property limit. A no-op today (the public form
-        # caps at 10), but it stays correct if that cap is ever raised.
+        # caps at 30, same as the CRM), but it stays correct if either changes.
         sources = sale_request.photos.all().order_by("sort_order", "id")[
             :MAX_PHOTOS_PER_PROPERTY
         ]

@@ -32,7 +32,7 @@ import {
 
 const PHONE_EMPTY = "+7 ";
 const PHONE_MIN_DIGITS = 10;
-const MAX_PHOTOS = 10;
+const MAX_PHOTOS = 30; // mirror of MAX_SALE_REQUEST_PHOTOS (backend/submissions/serializers.py); 10 until 2026-12-12
 const DESC_MAX = 3000;
 
 /** Card-header reassurance row. Static copy — no behaviour. */

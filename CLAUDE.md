@@ -709,7 +709,9 @@ Details: `docs/claude/address-and-geo.md`.
 - **Limit 30 per property (50 until 2026-10-26, 10 until 2026-12-12)**, one constant per side: `MAX_PHOTOS_PER_PROPERTY`
   (`backend/properties/property_photo_images.py`, enforced under a row lock, Russian
   400 + `code: photo_limit`) and `MAX_PROPERTY_PHOTOS`
-  (`frontend/src/lib/crmPropertyPhotos.ts`). Change both together.
+  (`frontend/src/lib/crmPropertyPhotos.ts`). Change both together. The public sale form
+  («Продать недвижимость») is also 30 (`MAX_SALE_REQUEST_PHOTOS` / `MAX_PHOTOS` in
+  `SellPropertyForm.tsx`), sent in ONE POST; Caddy buffers `/api/*` bodies for it.
 - **The catalog list loads ONE cover per card** (annotations, no photo rows; `photos_count`
   for the total); the cover is the MAIN photo (`COVER_PHOTO_ORDER`); the detail page loads
   hero medium, strip `thumb`, lightbox `large`, +-1 preload only. Details and numbers:

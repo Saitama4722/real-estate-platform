@@ -96,7 +96,7 @@ never touches the size policy, and the other way round.
 - **Cap on the ORIGINAL:** 40 MiB (`MAX_ORIGINAL_PHOTO_BYTES` in the client,
   `MAX_PROPERTY_PHOTO_UPLOAD_BYTES` on the server). The old 12 MiB rejection is gone.
   The PUBLIC form's server cap stays 12 MiB (`MAX_IMAGE_UPLOAD_BYTES`): its client
-  compresses to ~1 MB first, and an unauthenticated endpoint must not take 40 MiB x 10.
+  compresses to ~1 MB first, and an unauthenticated endpoint must not take 40 MiB x 30.
 - **Server safety net (`common/image_compression.py: compress_property_original`, called
   from `PropertyPhoto.save`)** for clients that did not compress: an upload <= 1.5 MiB AND
   <= 2560 px is stored BYTE-IDENTICAL. Anything bigger is re-encoded to JPEG (EXIF
@@ -121,7 +121,10 @@ never touches the size policy, and the other way round.
   `backend/properties/property_photo_images.py` (with `PHOTO_LIMIT_MESSAGE` /
   `PHOTO_LIMIT_CODE = "photo_limit"`) and `MAX_PROPERTY_PHOTOS = 30` in
   `frontend/src/lib/crmPropertyPhotos.ts`. Change both together. The public
-  sale-request form keeps its own limit of 10.
+  sale-request form has its own limit, also 30 since 2026-12-12 (`MAX_SALE_REQUEST_PHOTOS`
+  in `submissions/serializers.py`, `MAX_PHOTOS` in `SellPropertyForm.tsx`; 10 before). It
+  sends every photo in ONE multipart POST (~30 MB), so Caddy buffers `/api/*` bodies
+  (`request_buffers 64MiB`) to keep a slow upload from outliving gunicorn's 60 s timeout.
 - `POST /api/crm/properties/<id>/photos/` (one file per request) counts the
   property's existing photos inside `transaction.atomic()` under
   `select_for_update()` on the Property row, and answers 400 `{"detail": "Можно

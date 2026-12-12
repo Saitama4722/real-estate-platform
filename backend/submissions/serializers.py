@@ -17,6 +17,10 @@ from locations.models import City, District, Neighborhood
 from .choices import SaleRequestStatus
 from .models import SaleRequest, SaleRequestPhoto
 
+#: Max photos on the public «Продать недвижимость» form. Same number as the
+#: CRM per-property limit, so a converted request never loses photos.
+MAX_SALE_REQUEST_PHOTOS = 30
+
 # Reuse the SAME arithmetic captcha as the public lead form: same cache namespace,
 # populated by the shared PublicLeadCaptchaView (GET /api/leads/captcha). The /sell
 # form fetches its captcha from that same endpoint — no duplicate captcha service.
@@ -81,7 +85,9 @@ class PublicSaleRequestCreateSerializer(
         write_only=True,
         allow_empty=False,
         min_length=1,
-        max_length=10,
+        # Raised 10 -> 30 on 2026-12-12 (owner request; matches the CRM limit).
+        # Mirror: MAX_PHOTOS in frontend/src/components/sell/SellPropertyForm.tsx.
+        max_length=MAX_SALE_REQUEST_PHOTOS,
     )
     # Write-only FK ids that reuse the existing location taxonomy.
     city = serializers.PrimaryKeyRelatedField(queryset=City.objects.all())
@@ -186,7 +192,7 @@ class PublicSaleRequestCreateSerializer(
         ⚠ This endpoint is PUBLIC and unauthenticated, so it receives junk by
         design: renamed .exe files, truncated uploads, 50 MB camera RAWs. Before
         this existed there was NO byte limit and NO format whitelist here at all
-        — only the count cap of 10 and Pillow's implicit decodability check.
+        — only the count cap (then 10) and Pillow's implicit decodability check.
 
         Every failure must surface as a 400 with a readable Russian message;
         nothing here may reach the view as an unhandled exception.
