@@ -1,0 +1,112 @@
+# Centreal map-tile cache (2026-10-27) — the `tiles` service in docker-compose.prod.yml.
+#
+# Why it exists: from some Russian networks tile.openstreetmap.org does not
+# open at all (TLS reset), so visitors without a VPN saw a grey map with
+# markers. The VPS reaches OSM fine, so the browser fetches same-origin
+# /tiles/{z}/{x}/{y}.png and this nginx fetches and caches the tile.
+#
+# Request path: browser → Caddy (validates the path and method, deploy/Caddyfile)
+# → this nginx (validates again, rate-limits, caches) → tile.openstreetmap.org.
+# No ports are published; only Caddy on the `web` network can reach it.
+#
+# This file is an nginx:alpine TEMPLATE: at container start envsubst replaces
+# only variables matching NGINX_ENVSUBST_FILTER (^TILES_), so the nginx
+# variables below ($1, $tile_path, …) are left alone. Changing it needs
+# `up -d tiles` (the template is read at start only).
+#
+# OSM Tile Usage Policy: identifying User-Agent with contact + a valid Referer,
+# honour caching (we keep tiles 7 days), no bulk downloading (rate limit below).
+
+# Cache: hard cap 1 GB (nginx's cache manager evicts LRU above it), entries
+# unused for 30 days are dropped. ~20 KB per tile → ~50k tiles.
+proxy_cache_path /var/cache/nginx/tiles levels=1:2 keys_zone=osm_tiles:16m
+                 max_size=1g inactive=30d use_temp_path=off;
+
+# Per-visitor limit. Caddy is the only client and it REPLACES X-Forwarded-For
+# with the real client IP (it trusts no proxies), so the header cannot be
+# spoofed from outside. One map view loads ~20-40 tiles; panning more.
+limit_req_zone $http_x_forwarded_for zone=tiles_per_ip:10m rate=20r/s;
+limit_req_status 429;
+
+# Docker's embedded DNS; re-resolve the CDN name instead of pinning the IP
+# nginx saw at start. The bridge network has no IPv6.
+resolver 127.0.0.11 valid=300s ipv6=off;
+resolver_timeout 5s;
+
+# Browser caching: 7 days for a real tile, never for an error.
+map $status $tile_cache_control {
+    200     "public, max-age=604800";
+    default "no-store";
+}
+
+log_format tiles '$time_iso8601 $http_x_forwarded_for "$request" $status '
+                 '$body_bytes_sent cache=$upstream_cache_status '
+                 'up=$upstream_status ${request_time}s';
+
+server {
+    listen 8080;
+    server_name _;
+    access_log /dev/stdout tiles;
+    server_tokens off;
+
+    location = /healthz {
+        access_log off;
+        return 200 "ok\n";
+    }
+
+    # z 0-19 only, x/y digits only, .png only: no open proxy, no traversal.
+    location ~ "^/tiles/(1?[0-9])/([0-9]{1,6})/([0-9]{1,6})\.png$" {
+        limit_except GET { deny all; }   # GET implies HEAD
+        limit_req zone=tiles_per_ip burst=200 nodelay;
+
+        set $tile_path /$1/$2/$3.png;
+        set $tile_upstream tile.openstreetmap.org;
+
+        # Send OSM ONLY the headers below: no visitor cookies, IP or browser UA.
+        proxy_pass_request_headers off;
+        proxy_pass_request_body off;
+        proxy_set_header Host tile.openstreetmap.org;
+        proxy_set_header User-Agent "${TILES_USER_AGENT}";
+        proxy_set_header Referer "https://centreal.ru/";
+        proxy_set_header Accept "image/png";
+        proxy_set_header Connection "";
+        proxy_http_version 1.1;
+        proxy_pass https://$tile_upstream$tile_path;
+
+        proxy_ssl_server_name on;
+        proxy_ssl_name tile.openstreetmap.org;
+        proxy_ssl_verify on;
+        proxy_ssl_verify_depth 3;
+        proxy_ssl_trusted_certificate /etc/ssl/certs/ca-certificates.crt;
+        proxy_connect_timeout 5s;
+        proxy_read_timeout 15s;
+
+        proxy_cache osm_tiles;
+        proxy_cache_key $tile_path;
+        # Only 200 is cached; the upstream's own headers are ignored so that a
+        # 4xx/5xx can never be stored and our 7 days apply to good tiles.
+        proxy_cache_valid 200 7d;
+        proxy_ignore_headers Cache-Control Expires Set-Cookie Vary X-Accel-Expires;
+        proxy_cache_revalidate on;
+        proxy_cache_lock on;              # one upstream fetch per tile at a time
+        proxy_cache_lock_timeout 10s;
+        proxy_cache_use_stale error timeout updating http_500 http_502 http_503 http_504;
+        proxy_cache_background_update on;
+
+        proxy_hide_header Set-Cookie;
+        proxy_hide_header Cache-Control;
+        proxy_hide_header Expires;
+        proxy_hide_header Via;
+        proxy_hide_header Age;
+        proxy_hide_header X-Cache;
+        proxy_hide_header X-Cache-Hits;
+        proxy_hide_header X-Served-By;
+        proxy_hide_header X-Timer;
+        add_header Cache-Control $tile_cache_control always;
+        add_header X-Tile-Cache $upstream_cache_status always;
+    }
+
+    location / {
+        return 404;
+    }
+}

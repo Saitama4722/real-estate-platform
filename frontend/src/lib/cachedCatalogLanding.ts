@@ -1,6 +1,6 @@
 import { unstable_cache } from "next/cache";
 import type { CatalogPropertyItem } from "@/components/catalog/types";
-import { fetchPublicPropertiesList } from "@/lib/publicPropertyList";
+import { fetchPublicPropertiesListWithMeta } from "@/lib/publicPropertyList";
 import {
   buildLandingH1,
   buildLandingInternalLinks,
@@ -19,6 +19,8 @@ export type CachedCatalogLandingModel = {
   seoLinks: { label: string; href: string }[];
   h1: string;
   subtitle: string;
+  /** The listing API failed; `filtered` is an empty stand-in (never noindex on it). */
+  fetchFailed: boolean;
 };
 
 async function computeLandingModel(
@@ -27,9 +29,10 @@ async function computeLandingModel(
 ): Promise<CachedCatalogLandingModel | null> {
   const resolved = resolveCatalogSegment(city, catalogSegment);
   if (!resolved) return null;
-  const all = await fetchPublicPropertiesList();
+  const { items: all, failed } = await fetchPublicPropertiesListWithMeta();
   return {
     resolved,
+    fetchFailed: failed === true,
     filtered: filterPropertiesForLanding(all, city, resolved),
     seoText: buildLandingSeoText(city, catalogSegment),
     seoLinks: buildLandingInternalLinks(city, catalogSegment, resolved),

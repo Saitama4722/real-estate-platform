@@ -6,11 +6,17 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Modal } from "@/components/ui/modal";
 import { fetchWithCrmAuthRetry } from "@/lib/crmAuth";
+import { useEmployeeUser } from "@/components/account/EmployeeAuthContext";
+
+import { usePageLoading } from "@/components/layout/pageLoadingSignal";
 
 export type RealtorRow = {
   id: number;
   crm_id: string;
   email: string;
+  locked_until?: string | null;
+  failed_login_count?: number;
+  must_change_password?: boolean;
   first_name: string;
   last_name: string;
   display_name: string;
@@ -25,7 +31,12 @@ export type RealtorRow = {
   perm_view_clients: boolean;
   perm_delete_clients: boolean;
   perm_change_status: boolean;
+  short_bio: string;
+  is_public: boolean;
 };
+
+/** Синхронно с бэкендом (users.serializers.SHORT_BIO_MAX). */
+const SHORT_BIO_MAX = 1500;
 
 type RealtorPermField =
   | "perm_create_property"
@@ -59,6 +70,11 @@ const ROLE_LABEL: Record<string, string> = {
   superadmin: "Суперадминистратор",
 };
 
+/** A lock is live only until `locked_until` passes; the server agrees. */
+function isLocked(row: RealtorRow): boolean {
+  return Boolean(row.locked_until && new Date(row.locked_until) > new Date());
+}
+
 function roleLabel(role: string): string {
   return ROLE_LABEL[role] ?? role;
 }
@@ -72,6 +88,8 @@ function normalizeRealtorRow(r: RealtorRow): RealtorRow {
     perm_view_clients: Boolean(r.perm_view_clients),
     perm_delete_clients: Boolean(r.perm_delete_clients),
     perm_change_status: Boolean(r.perm_change_status),
+    short_bio: r.short_bio ?? "",
+    is_public: Boolean(r.is_public),
   };
 }
 
@@ -90,6 +108,11 @@ function formatLastLogin(iso: string | null): string {
 export function AccountStaffRealtorsPanel() {
   const [rows, setRows] = useState<RealtorRow[]>([]);
   const [loading, setLoading] = useState(true);
+
+  /* Holds the global navigation indicator until the content the user
+     navigated for is really on screen. A skeleton is not a loaded page.
+     See components/layout/pageLoadingSignal.ts.  */
+  usePageLoading(loading);
   const [error, setError] = useState<string | null>(null);
   const [accessDenied, setAccessDenied] = useState(false);
   const [modalOpen, setModalOpen] = useState(false);
@@ -100,11 +123,90 @@ export function AccountStaffRealtorsPanel() {
   const [formLast, setFormLast] = useState("");
   const [formPhone, setFormPhone] = useState("");
   const [formActive, setFormActive] = useState(true);
+  const [formShortBio, setFormShortBio] = useState("");
+  const [formIsPublic, setFormIsPublic] = useState(false);
   const [formAvatar, setFormAvatar] = useState<File | null>(null);
   const [formPerms, setFormPerms] = useState<Record<RealtorPermField, boolean>>({
     ...DEFAULT_PERMS,
   });
   const [saving, setSaving] = useState(false);
+
+  /* ---- Superadmin-only password reset ---------------------------------- */
+  const employee = useEmployeeUser();
+  const isSuperadmin = employee?.role === "superadmin";
+  const [pwTarget, setPwTarget] = useState<RealtorRow | null>(null);
+  const [pwValue, setPwValue] = useState("");
+  const [pwShown, setPwShown] = useState(false);
+  const [pwError, setPwError] = useState<string | null>(null);
+  const [pwDone, setPwDone] = useState<string | null>(null);
+  const [pwSaving, setPwSaving] = useState(false);
+
+  /** Superadmin row actions that need no dialog: unlock, terminate sessions. */
+  const rowAction = async (row: RealtorRow, path: string, done: string) => {
+    setError(null);
+    try {
+      const res = await fetchWithCrmAuthRetry(
+        `/api/crm/realtors/${row.id}/${path}/`,
+        { method: "POST", credentials: "same-origin" },
+      );
+      if (!res.ok) {
+        setError("Не удалось выполнить действие.");
+        return;
+      }
+      setPwDone(`${row.email}: ${done}`);
+      await load();
+    } catch {
+      setError("Ошибка соединения. Попробуйте позже.");
+    }
+  };
+
+  const closePwModal = () => {
+    setPwTarget(null);
+    // Clear the typed password from state the moment the dialog closes — it
+    // must not linger in memory or survive into the next target's dialog.
+    setPwValue("");
+    setPwShown(false);
+    setPwError(null);
+    setPwSaving(false);
+  };
+
+  const submitPassword = async () => {
+    if (!pwTarget || !pwValue) return;
+    setPwSaving(true);
+    setPwError(null);
+    try {
+      const res = await fetchWithCrmAuthRetry(
+        `/api/crm/realtors/${pwTarget.id}/set-password/`,
+        {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          body: JSON.stringify({ password: pwValue }),
+          credentials: "same-origin",
+        },
+      );
+      if (!res.ok) {
+        const text = await res.text();
+        let msg = "Не удалось изменить пароль.";
+        try {
+          const j = JSON.parse(text) as Record<string, unknown>;
+          if (Array.isArray(j.password)) msg = (j.password as string[]).join(" ");
+          else if (typeof j.detail === "string") msg = j.detail;
+        } catch {
+          /* keep the fallback */
+        }
+        setPwError(msg);
+        return;
+      }
+      setPwDone(
+        `Пароль для ${pwTarget.email} обновлён. Прежние сессии сотрудника завершены.`,
+      );
+      closePwModal();
+    } catch {
+      setPwError("Ошибка соединения. Попробуйте позже.");
+    } finally {
+      setPwSaving(false);
+    }
+  };
 
   const setPermStatesFromRow = (row: RealtorRow | null) => {
     if (!row) {
@@ -180,6 +282,8 @@ export function AccountStaffRealtorsPanel() {
     setFormLast("");
     setFormPhone("");
     setFormActive(true);
+    setFormShortBio("");
+    setFormIsPublic(false);
     setFormAvatar(null);
     setPermStatesFromRow(null);
     setModalOpen(true);
@@ -193,6 +297,8 @@ export function AccountStaffRealtorsPanel() {
     setFormLast(row.last_name);
     setFormPhone(row.phone ?? "");
     setFormActive(row.is_active);
+    setFormShortBio(row.short_bio ?? "");
+    setFormIsPublic(Boolean(row.is_public));
     setFormAvatar(null);
     setPermStatesFromRow(row);
     setModalOpen(true);
@@ -223,12 +329,14 @@ export function AccountStaffRealtorsPanel() {
         fd.set("last_name", formLast.trim());
         fd.set("phone", formPhone.trim());
         fd.set("is_active", formActive ? "true" : "false");
+        fd.set("short_bio", formShortBio.trim());
+        fd.set("is_public", formIsPublic ? "true" : "false");
         (Object.keys(formPerms) as RealtorPermField[]).forEach((key) => {
           fd.set(key, formPerms[key] ? "true" : "false");
         });
+        // Пароль отправляем только при СОЗДАНИИ. Смена пароля существующего
+        // сотрудника — отдельная ручка set-password под суперадмином.
         if (!editing && formPassword.trim()) {
-          fd.set("password", formPassword.trim());
-        } else if (editing && formPassword.trim()) {
           fd.set("password", formPassword.trim());
         }
         fd.set("avatar", formAvatar);
@@ -241,11 +349,11 @@ export function AccountStaffRealtorsPanel() {
           last_name: formLast.trim(),
           phone: formPhone.trim(),
           is_active: formActive,
+          short_bio: formShortBio.trim(),
+          is_public: formIsPublic,
           ...permPayload,
         };
         if (!editing) {
-          payload.password = formPassword.trim();
-        } else if (formPassword.trim()) {
           payload.password = formPassword.trim();
         }
         body = JSON.stringify(payload);
@@ -416,26 +524,79 @@ export function AccountStaffRealtorsPanel() {
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="text-xs"
                         onClick={() => openEdit(row)}
                       >
                         Изменить
                       </Button>
+                      {/* Superadmin only. An admin can edit a realtor but must
+                          not be able to take over their account, and a realtor
+                          never reaches this panel at all. The server enforces
+                          the same rule with IsSuperAdmin — this only hides a
+                          control that would 403. */}
+                      {isSuperadmin && (
+                        <>
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() => {
+                              setPwDone(null);
+                              setPwError(null);
+                              setPwValue("");
+                              setPwShown(false);
+                              setPwTarget(row);
+                            }}
+                          >
+                            Сменить пароль
+                          </Button>
+                          {/* Separate from a password reset on purpose: lost
+                              laptop or departed employee — same credentials,
+                              all sessions gone. */}
+                          <Button
+                            type="button"
+                            variant="outline"
+                            size="sm"
+                            onClick={() =>
+                              void rowAction(
+                                row,
+                                "terminate-sessions",
+                                "все сессии завершены.",
+                              )
+                            }
+                          >
+                            Завершить сессии
+                          </Button>
+                          {isLocked(row) && (
+                            <Button
+                              type="button"
+                              variant="outline"
+                              size="sm"
+                              onClick={() =>
+                                void rowAction(row, "unlock", "блокировка снята.")
+                              }
+                            >
+                              Разблокировать
+                            </Button>
+                          )}
+                        </>
+                      )}
                       <Button
                         type="button"
                         variant="outline"
                         size="sm"
-                        className="text-xs"
                         disabled={!row.is_active}
                         onClick={() => void disableRealtor(row)}
                       >
                         Отключить
                       </Button>
+                      {/* Destructive → the `danger` variant (carmine), not an
+                          outline button tinted red: `text-red-700` was being
+                          overridden by outline's own `hover:text-blue-700`, so
+                          this control turned BLUE on hover. */}
                       <Button
                         type="button"
-                        variant="outline"
+                        variant="danger"
                         size="sm"
-                        className="text-xs text-red-700"
                         onClick={() => void deleteRealtor(row)}
                       >
                         Удалить
@@ -455,28 +616,30 @@ export function AccountStaffRealtorsPanel() {
         </h2>
         <div className="flex flex-col gap-3">
           <label className="block text-sm">
-            <span className="text-slate-600">Email</span>
+            <span className="text-slate-600">Email (логин)</span>
+            {/* Editable on edit too: an account created with a typo used to be
+                unfixable outside Django admin. Links to properties and leads
+                are by user id, so changing this breaks nothing. */}
             <Input
               className="mt-1"
               type="email"
               autoComplete="off"
               value={formEmail}
               onChange={(e) => setFormEmail(e.target.value)}
-              disabled={Boolean(editing)}
             />
           </label>
-          <label className="block text-sm">
-            <span className="text-slate-600">
-              Пароль {editing ? "(оставьте пустым, чтобы не менять)" : ""}
-            </span>
-            <Input
-              className="mt-1"
-              type="password"
-              autoComplete="new-password"
-              value={formPassword}
-              onChange={(e) => setFormPassword(e.target.value)}
-            />
-          </label>
+          {!editing && (
+            <label className="block text-sm">
+              <span className="text-slate-600">Пароль</span>
+              <Input
+                className="mt-1"
+                type="password"
+                autoComplete="new-password"
+                value={formPassword}
+                onChange={(e) => setFormPassword(e.target.value)}
+              />
+            </label>
+          )}
           <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
             <label className="block text-sm">
               <span className="text-slate-600">Имя</span>
@@ -511,6 +674,28 @@ export function AccountStaffRealtorsPanel() {
               onChange={(e) => setFormActive(e.target.checked)}
             />
             <span className="text-slate-700">Активен</span>
+          </label>
+          <label className="block text-sm">
+            <span className="text-slate-600">О себе (текст для публичной страницы)</span>
+            <textarea
+              className="mt-1 w-full resize-none rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-500"
+              rows={5}
+              maxLength={SHORT_BIO_MAX}
+              value={formShortBio}
+              onChange={(e) => setFormShortBio(e.target.value)}
+              placeholder="Продающий текст риэлтора для публичной страницы"
+            />
+            <span className="mt-1 block text-right text-xs text-gray-400">
+              {formShortBio.length}/{SHORT_BIO_MAX}
+            </span>
+          </label>
+          <label className="flex items-center gap-2 text-sm">
+            <input
+              type="checkbox"
+              checked={formIsPublic}
+              onChange={(e) => setFormIsPublic(e.target.checked)}
+            />
+            <span className="text-slate-700">Показывать на сайте (публичная страница риэлтора)</span>
           </label>
           <div className="rounded-md border border-slate-200 bg-slate-50/80 px-3 py-2">
             <p className="mb-2 text-xs font-semibold uppercase tracking-wide text-slate-600">
@@ -561,6 +746,64 @@ export function AccountStaffRealtorsPanel() {
           </div>
         </div>
       </Modal>
+
+      {/* Смена пароля сотрудника — только суперадмин. */}
+      <Modal isOpen={Boolean(pwTarget)} onClose={closePwModal}>
+        <h2 className="mb-1 text-lg font-semibold text-slate-900">Новый пароль</h2>
+        <p className="mb-4 text-sm text-slate-600">
+          {pwTarget?.email}
+        </p>
+        <div className="flex flex-col gap-3">
+          <label className="block text-sm">
+            <span className="text-slate-600">Пароль</span>
+            <div className="relative mt-1">
+              <Input
+                className="pr-24"
+                /* Shown once, on purpose: the superadmin has to be able to read
+                   back what they typed to pass it on. It is never emailed,
+                   never logged and never stored in plain text. */
+                type={pwShown ? "text" : "password"}
+                autoComplete="new-password"
+                value={pwValue}
+                onChange={(e) => setPwValue(e.target.value)}
+                disabled={pwSaving}
+              />
+              <button
+                type="button"
+                onClick={() => setPwShown((v) => !v)}
+                className="absolute inset-y-0 right-2 my-auto h-7 rounded px-2 text-xs font-medium text-slate-600 hover:bg-slate-100 hover:text-slate-900 focus-ring-brand"
+                aria-pressed={pwShown}
+              >
+                {pwShown ? "Скрыть" : "Показать"}
+              </button>
+            </div>
+          </label>
+          <p className="text-xs text-slate-500">
+            Требования проверяются на сервере: минимум 8 символов, не только
+            цифры, не слишком простой и не похожий на email сотрудника.
+            Сотрудник будет разлогинен на всех устройствах.
+          </p>
+          {pwError && <p className="text-sm text-red-600">{pwError}</p>}
+          <div className="mt-2 flex justify-end gap-2">
+            <Button type="button" variant="outline" onClick={closePwModal} disabled={pwSaving}>
+              Отмена
+            </Button>
+            <Button
+              type="button"
+              onClick={() => void submitPassword()}
+              disabled={pwSaving || !pwValue}
+            >
+              {pwSaving ? "Сохранение…" : "Установить пароль"}
+            </Button>
+          </div>
+        </div>
+      </Modal>
+
+      {pwDone && (
+        <p role="status" className="mt-3 text-sm text-green-700">
+          {pwDone}
+        </p>
+      )}
     </div>
   );
 }

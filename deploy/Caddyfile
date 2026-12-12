@@ -1,0 +1,150 @@
+# Centreal reverse proxy — the ONLY service that publishes ports (80/443).
+#
+# Variables (from deploy/.env.prod, passed through docker-compose.prod.yml):
+#   SITE_ADDRESS    ":80" → plain HTTP on the server IP (IP-only mode, default)
+#                   "centreal.ru, www.centreal.ru" → Caddy obtains Let's Encrypt
+#                   certificates automatically and redirects HTTP → HTTPS.
+#   CANONICAL_HOST  "centreal.ru" — www.<it> answers 301 → https://<it>{uri}.
+#   PUBLIC_IP       "168.113.186.160" — http://<it> answers 301 → https://<CANONICAL_HOST>{uri}.
+# With CANONICAL_HOST / PUBLIC_IP unset the defaults below match no real
+# request (www.localhost, 192.0.2.1 = TEST-NET-1), so IP-only mode is unchanged.
+# Changing them needs only `docker compose ... up -d caddy` (plus a frontend
+# rebuild for the new NEXT_PUBLIC_SITE_URL — see deploy/README.md).
+# HSTS (2026-11-15): max-age one year, WITHOUT includeSubDomains and WITHOUT
+# preload — mail.centreal.ru and the other mail records are served by Yandex,
+# and a preload entry is near-impossible to undo. Sent from the main site block
+# (in IP-only mode that block is plain HTTP and browsers ignore the header).
+#
+# HTTP/3 (QUIC) is OFF (2026-11-04). From Russian ISPs, responses over QUIC to
+# this foreign server were cut after ~0.5-15 KB (Caddy log: 512 B / 6 KB / 15 KB
+# of 57-238 KB photos, 2-12 s), so photos, the avatar and the map did not load.
+# `protocols h1 h2` stops Caddy from listening on UDP 443 and from sending
+# Alt-Svc; `Alt-Svc: clear` below makes browsers that cached h3=":443" (30 days)
+# forget it. Do not re-enable without testing from a Russian ISP.
+{
+	servers {
+		protocols h1 h2
+	}
+}
+
+(site_routes) {
+	encode zstd gzip
+
+	header Alt-Svc "clear"
+
+	# --- Django API -----------------------------------------------------------
+	# Same contract as the Next.js rewrite in frontend/next.config.ts: Django
+	# always receives a trailing slash. Without it APPEND_SLASH answers a
+	# slash-less POST with a 301, and the browser re-sends it as a GET with no
+	# body. Query strings are preserved.
+	@api_no_slash path_regexp ^/api/.*[^/]$
+	rewrite @api_no_slash {path}/?{query}
+
+	handle /api/* {
+		# Buffer request bodies (up to 64 MiB) before they reach gunicorn: a
+		# sync worker is killed after --timeout 60 s, and a slow phone uploading
+		# the sale form's 30 photos (~30 MB) in one POST must not hold it that
+		# long (2026-12-12). Bigger bodies still stream through unbuffered.
+		reverse_proxy backend:8000 {
+			request_buffers 64MiB
+		}
+	}
+
+	# --- Django admin + its static files (WhiteNoise in the backend) -----------
+	handle /admin* {
+		reverse_proxy backend:8000
+	}
+	handle /static/* {
+		reverse_proxy backend:8000
+	}
+
+	# --- Media -----------------------------------------------------------------
+	# MEDIA_STORAGE_BACKEND=r2 (production): Django emits ABSOLUTE bucket URLs
+	# (MEDIA_URL = https://<AWS_S3_CUSTOM_DOMAIN>/), so nothing on the site points
+	# at /media/ and these requests are only stale links → 404 is the honest
+	# answer.
+	# MEDIA_STORAGE_BACKEND=local: files live in the shared `media` volume
+	# (written by backend + celery) and Caddy serves them read-only. Django
+	# itself only serves /media/ when DEBUG=True, which production never is.
+	#
+	# Browser caching (2026-10-26): every upload key is `<folder>/<yyyy>/<mm>/<uuid4>.<ext>`
+	# (common/upload_paths.UniqueUploadTo) and storage never overwrites, so a
+	# stored file's bytes never change under the same URL: cache it for a year.
+	# Without this header the browser had only ETag/Last-Modified and guessed a
+	# freshness of ~10% of the file's age, then revalidated every photo.
+	#  - `file {path}` makes the header apply only when the file EXISTS, so a 404
+	#    is never cached for a year.
+	#  - /media/imports/* (CRM import uploads) is excluded and sent no-store.
+	handle /media/* {
+		root * /srv
+		@cacheable {
+			not path /media/imports/*
+			file {path}
+		}
+		header @cacheable Cache-Control "public, max-age=31536000, immutable"
+		@private path /media/imports/*
+		header @private Cache-Control "private, no-store"
+		file_server
+	}
+
+	# --- Map tiles (2026-10-27) ------------------------------------------------------
+	# Same-origin OpenStreetMap tiles: some Russian networks cannot reach
+	# tile.openstreetmap.org, so the `tiles` nginx (deploy/tiles/) fetches and
+	# caches them. Only GET/HEAD of /tiles/<z 0-19>/<x>/<y>.png goes through;
+	# anything else under /tiles/ is a 404 here (no open proxy). Cookies and
+	# Authorization are stripped; X-Forwarded-For is set by Caddy itself from
+	# the real client address and keys nginx's per-IP rate limit.
+	handle /tiles/* {
+		@tile {
+			method GET HEAD
+			path_regexp ^/tiles/(1?[0-9])/([0-9]{1,6})/([0-9]{1,6})\.png$
+		}
+		handle @tile {
+			reverse_proxy tiles:8080 {
+				header_up -Cookie
+				header_up -Authorization
+			}
+		}
+		handle {
+			respond 404
+		}
+	}
+
+	# --- IndexNow key file (2026-11-15) ----------------------------------------
+	# https://<host>/<INDEXNOW_KEY>.txt answers the key itself, which proves to
+	# Yandex/Bing that the backend's IndexNow pings (common/indexnow.py) come from
+	# the site owner. INDEXNOW_KEY comes from deploy/.env.prod via compose; while
+	# it is unset the matcher is an unguessable dummy path and nothing is served.
+	@indexnow_key path /{$INDEXNOW_KEY:__indexnow_key_not_configured__}.txt
+	handle @indexnow_key {
+		header Content-Type "text/plain; charset=utf-8"
+		respond "{$INDEXNOW_KEY:}" 200
+	}
+
+	# --- Everything else → Next.js -----------------------------------------------
+	handle {
+		reverse_proxy frontend:3000
+	}
+
+	log {
+		output stdout
+		format console
+	}
+}
+
+{$SITE_ADDRESS::80} {
+	# www → the bare domain. redir runs before rewrite/handle, so {uri} is the
+	# original request URI.
+	@www host www.{$CANONICAL_HOST:localhost}
+	redir @www https://{$CANONICAL_HOST:localhost}{uri} permanent
+
+	# HSTS: see the header comment. No includeSubDomains, no preload.
+	header Strict-Transport-Security "max-age=31536000"
+
+	import site_routes
+}
+
+# Requests by bare IP → the domain. Only port 80: no certificate exists for an IP.
+http://{$PUBLIC_IP:192.0.2.1} {
+	redir https://{$CANONICAL_HOST:localhost}{uri} permanent
+}

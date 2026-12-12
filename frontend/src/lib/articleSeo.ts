@@ -1,6 +1,7 @@
 import type { PublicArticle } from "@/lib/publicArticles";
+import { buildArticleLd } from "@/lib/seo/structuredData";
 
-const TITLE_SUFFIX = " — Centreal";
+const TITLE_SUFFIX = " — ЦЕНТРЕАЛЪ";
 const MAX_DOC_TITLE_LEN = 70;
 
 function clipSentence(s: string, minLen: number, maxLen: number): string {
@@ -16,7 +17,7 @@ export function siteOrigin(): string {
   const explicit = process.env.NEXT_PUBLIC_SITE_URL?.trim();
   if (explicit) return explicit.replace(/\/$/, "");
   if (process.env.NODE_ENV !== "production") {
-    return "http://localhost:3000".replace(/\/$/, "");
+    return "http://localhost:3001".replace(/\/$/, "");
   }
   return "";
 }
@@ -38,7 +39,7 @@ export function buildArticleDocumentTitle(article: PublicArticle): string {
 export function buildArticleMetaDescription(article: PublicArticle): string {
   const ex = article.excerpt.trim();
   if (ex.length >= 120 && ex.length <= 160) return ex;
-  const prefix = "Материал Centreal. ";
+  const prefix = "Материал ЦЕНТРЕАЛЪ. ";
   let s = `${prefix}${ex}`;
   if (s.length > 160) return clipSentence(s, 120, 160);
   const pad = " Полезно при выборе недвижимости в Краснодаре и Геленджике.";
@@ -59,23 +60,14 @@ export function articlesIndexCanonicalUrl(): string {
   return `${siteOrigin()}/articles`;
 }
 
+/** schema.org Article: headline, cover image, both dates, author + publisher. */
 export function buildArticleJsonLd(article: PublicArticle): Record<string, unknown> {
-  const url = articleCanonicalUrl(article.slug);
-  return {
-    "@context": "https://schema.org",
-    "@type": "Article",
-    headline: article.title.trim(),
-    description: article.excerpt.trim(),
+  return buildArticleLd({
+    url: articleCanonicalUrl(article.slug),
+    headline: article.title,
+    description: article.excerpt,
     datePublished: article.publishedAt,
-    mainEntityOfPage: {
-      "@type": "WebPage",
-      "@id": url,
-    },
-    url,
-    inLanguage: "ru-RU",
-    publisher: {
-      "@type": "Organization",
-      name: "Centreal",
-    },
-  };
+    dateModified: article.updatedAt,
+    image: article.coverImage,
+  });
 }

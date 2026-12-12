@@ -1,12 +1,18 @@
 import json
+from datetime import timedelta
 
 from django.core.exceptions import ValidationError as DjangoValidationError
+from django.utils import timezone
 from rest_framework import serializers
+
+from common.media_urls import MediaURLField, media_url
 
 from users.models import User
 
+from owners.models import Owner
+from owners.serializers import OwnerShortSerializer
 from locations.choices import CommercialType
-from properties.choices import PropertyType
+from properties.choices import PropertyStatus, PropertyType
 from properties.import_choices import ImportSourceFormat
 from properties.models import (
     ApartmentDetails,
@@ -15,11 +21,19 @@ from properties.models import (
     LandPlotDetails,
     ImportItem,
     ImportJob,
+    PriceHistory,
     Property,
     PropertyPhoto,
     PropertyVideo,
 )
-from properties.property_photo_images import validate_property_photo_original_size
+from properties.property_photo_images import (
+    COVER_PHOTO_ORDER,
+    validate_property_photo_original_size,
+)
+from users.permissions import (
+    crm_user_has_capability,
+    user_can_access_crm_property,
+)
 
 
 class AgencyShortSerializer(serializers.Serializer):
@@ -58,11 +72,18 @@ class RealtorShortSerializer(serializers.Serializer):
     first_name = serializers.CharField()
     last_name = serializers.CharField()
     avatar = serializers.SerializerMethodField()
+    # Whether /realtors/<crm_id> exists for this person. Consumers MUST gate
+    # their link on it: the public detail view 404s an unpublished realtor, so
+    # rendering the link anyway would be a link to a 404.
+    is_public = serializers.SerializerMethodField()
 
     def get_avatar(self, obj):
-        from users.serializers import _absolute_media_url
+        return media_url(getattr(obj, "avatar", None))
 
-        return _absolute_media_url(self.context.get("request"), getattr(obj, "avatar", None))
+    def get_is_public(self, obj) -> bool:
+        from users.models import realtor_profile_is_public
+
+        return realtor_profile_is_public(obj)
 
 
 class ApartmentDetailsPublicSerializer(serializers.ModelSerializer):
@@ -89,22 +110,137 @@ class CommercialDetailsPublicSerializer(serializers.ModelSerializer):
         fields = ["commercial_type", "area_total", "floor", "floors_total"]
 
 
+# ---------------------------------------------------------------------------
+#  FULL characteristics for the PROPERTY PAGE (retrieve) only.
+#
+#  The list endpoint keeps the four small serializers above, so a 20-card page
+#  does not grow. Everything the CRM form lets a realtor fill in for a type is
+#  returned here (2026-10-26): before, `HouseDetailsPublicSerializer` sent only
+#  area/plot/floors, so heating, house type and the utilities the realtor ticked
+#  were stored but never reached the public page.
+#
+#  ⭐ Choice fields travel as value AND `<field>_label`. The label is the Django
+#  `TextChoices` label, the very enum the CRM form's selects are built from
+#  (`/api/locations/choices/`), so the page cannot show «autonomous»/«other» and
+#  the two sides cannot drift. The frontend keeps NO copy of these words.
+# ---------------------------------------------------------------------------
+def _choice_label(field: str) -> serializers.CharField:
+    return serializers.CharField(source=f"get_{field}_display", read_only=True)
+
+
+class ApartmentDetailsDetailSerializer(ApartmentDetailsPublicSerializer):
+    renovation_type_label = _choice_label("renovation_type")
+    bathroom_type_label = _choice_label("bathroom_type")
+
+    class Meta(ApartmentDetailsPublicSerializer.Meta):
+        fields = [
+            *ApartmentDetailsPublicSerializer.Meta.fields,
+            "area_living",
+            "area_kitchen",
+            "has_balcony",
+            "has_loggia",
+            "renovation_type",
+            "renovation_type_label",
+            "bathroom_type",
+            "bathroom_type_label",
+        ]
+
+
+class HouseDetailsDetailSerializer(HouseDetailsPublicSerializer):
+    heating_type_label = _choice_label("heating_type")
+    building_type_label = _choice_label("building_type")
+
+    class Meta(HouseDetailsPublicSerializer.Meta):
+        fields = [
+            *HouseDetailsPublicSerializer.Meta.fields,
+            "heating_type",
+            "heating_type_label",
+            "building_type",
+            "building_type_label",
+            "has_gas",
+            "has_water",
+            "has_sewerage",
+            "has_electricity",
+        ]
+
+
+class LandPlotDetailsDetailSerializer(LandPlotDetailsPublicSerializer):
+    land_category_label = _choice_label("land_category")
+    permitted_use_label = _choice_label("permitted_use")
+
+    class Meta(LandPlotDetailsPublicSerializer.Meta):
+        fields = [
+            *LandPlotDetailsPublicSerializer.Meta.fields,
+            "land_category",
+            "land_category_label",
+            "permitted_use",
+            "permitted_use_label",
+            "has_gas",
+            "has_water",
+            "has_electricity",
+        ]
+
+
+class CommercialDetailsDetailSerializer(CommercialDetailsPublicSerializer):
+    commercial_type_label = _choice_label("commercial_type")
+
+    class Meta(CommercialDetailsPublicSerializer.Meta):
+        fields = [
+            *CommercialDetailsPublicSerializer.Meta.fields,
+            "commercial_type_label",
+            "entrance_type",
+            "parking_spaces",
+        ]
+
+
+#: A listing counts as «Новый объект» for this long after publication.
+#: DERIVED, never stored: no migration, no field for anyone to fill, no manual
+#: toggle to forget — the badge ages out on its own. Computed server-side so
+#: every consumer (card, future detail page, any other client) agrees on what
+#: "new" means rather than each re-deriving it from a timestamp.
+NEW_LISTING_DAYS = 7
+
+
+def is_new_listing(obj) -> bool:
+    """True when `published_at` is within the last NEW_LISTING_DAYS."""
+    published = getattr(obj, "published_at", None)
+    if not published:
+        return False
+    return (timezone.now() - published) <= timedelta(days=NEW_LISTING_DAYS)
+
+
+def _photo_field_url(field_name: str, stored_name: str | None) -> str | None:
+    """URL for a bare stored name (what the list annotations return)."""
+    if not stored_name:
+        return None
+    storage = PropertyPhoto._meta.get_field(field_name).storage
+    try:
+        return storage.url(stored_name)
+    except (ValueError, AttributeError):
+        return None
+
+
 class PropertyPhotoPublicSerializer(serializers.ModelSerializer):
+    """One gallery photo. `url` (medium) is the original contract; `thumb` and
+    `large` are additive, so the gallery can load a small image for the strip and
+    the big one only in the lightbox. Each falls back down the ladder."""
+
     url = serializers.SerializerMethodField()
+    thumb = serializers.SerializerMethodField()
+    large = serializers.SerializerMethodField()
 
     class Meta:
         model = PropertyPhoto
-        fields = ["url", "sort_order", "is_main"]
+        fields = ["url", "thumb", "large", "sort_order", "is_main"]
 
     def get_url(self, obj):
-        f = obj.image_medium or obj.image_thumb or obj.original_file
-        if not f:
-            return None
-        request = self.context.get("request")
-        path = f.url
-        if request:
-            return request.build_absolute_uri(path)
-        return path
+        return media_url(obj.image_medium or obj.image_thumb or obj.original_file)
+
+    def get_thumb(self, obj):
+        return media_url(obj.image_thumb or obj.image_medium or obj.original_file)
+
+    def get_large(self, obj):
+        return media_url(obj.image_large or obj.image_medium or obj.original_file)
 
 
 class PropertyVideoPublicSerializer(serializers.ModelSerializer):
@@ -131,6 +267,14 @@ class PropertyListSerializer(serializers.ModelSerializer):
         read_only=True, allow_null=True
     )
     preview_image = serializers.SerializerMethodField()
+    # Total photos of the property (the card only ever loads the cover; this is
+    # for "1 / N"-style hints). Annotated by the list queryset.
+    photos_count = serializers.SerializerMethodField()
+    is_price_reduced = serializers.SerializerMethodField()
+    is_new = serializers.SerializerMethodField()
+
+    def get_is_new(self, obj) -> bool:
+        return is_new_listing(obj)
 
     class Meta:
         model = Property
@@ -140,7 +284,19 @@ class PropertyListSerializer(serializers.ModelSerializer):
             "slug",
             "property_type",
             "deal_type",
+            # Рынок (Новостройка/Вторичка) — already a PUBLIC FILTER param on
+            # this endpoint (?market_type=…), so returning it exposes nothing
+            # that was not already publicly derivable; the card needs it for
+            # the photo badge.
+            "market_type",
             "price",
+            # Старая цена — a display concept («Старая цена»), not an internal
+            # figure. The detail endpoint already publishes the FULL
+            # price_history, so a single previous price reveals strictly less
+            # than what is public there. (The genuinely CRM-only fields —
+            # `owner`, `real_latitude`, `real_longitude` — carry explicit
+            # "never expose" markers in models.py and stay out.)
+            "old_price",
             "currency",
             "city",
             "district",
@@ -155,18 +311,64 @@ class PropertyListSerializer(serializers.ModelSerializer):
             "land_plot_details",
             "commercial_details",
             "preview_image",
+            "photos_count",
+            "is_price_reduced",
+            "is_new",
+            # Publication timestamp — what «Сначала новые» sorts by. Public-safe:
+            # this endpoint already orders by it (?ordering=-published_at),
+            # `is_new` already discloses its 7-day bucket, and updated_at is
+            # already published. Without it the frontend's deterministic
+            # re-sort fell back to updated_at, so any CRM edit bumped an old
+            # listing to the top (review finding 4).
+            "published_at",
         ]
 
+    def get_is_price_reduced(self, obj) -> bool:
+        """
+        Current price below the PEAK historical price — same definition as the
+        detail endpoint. Reads `peak_price`, annotated on the list queryset
+        (Max("price_history__price")), so there's no per-row query. If the
+        annotation is absent (serializer used off a non-annotated queryset), we
+        conservatively return False rather than firing an N+1 lookup.
+        """
+        peak = getattr(obj, "peak_price", None)
+        if peak is None or obj.price is None:
+            return False
+        return obj.price < peak
+
     def get_preview_image(self, obj):
-        for photo in obj.photos.all()[:1]:
-            f = photo.image_medium or photo.image_thumb or photo.original_file
-            if f:
-                request = self.context.get("request")
-                path = f.url
-                if request:
-                    return request.build_absolute_uri(path)
-                return path
-        return None
+        """The COVER photo (main first, COVER_PHOTO_ORDER) at card size.
+
+        Reads the `cover_*` annotations of the list queryset: no photo rows are
+        loaded. Off a non-annotated queryset it falls back to one query rather
+        than silently returning nothing.
+        """
+        if hasattr(obj, "cover_original"):
+            for field, name in (
+                ("image_medium", obj.cover_medium),
+                ("image_thumb", obj.cover_thumb),
+                ("original_file", obj.cover_original),
+            ):
+                url = _photo_field_url(field, name)
+                if url:
+                    return url
+            return None
+        photo = obj.photos.order_by(*COVER_PHOTO_ORDER).first()
+        if photo is None:
+            return None
+        return media_url(photo.image_medium or photo.image_thumb or photo.original_file)
+
+    def get_photos_count(self, obj) -> int:
+        count = getattr(obj, "photos_count", None)
+        return count if count is not None else obj.photos.count()
+
+
+class PriceHistoryPublicSerializer(serializers.ModelSerializer):
+    """One price point (chronological). `price` is a plain decimal string."""
+
+    class Meta:
+        model = PriceHistory
+        fields = ["price", "changed_at"]
 
 
 class PropertyDetailSerializer(serializers.ModelSerializer):
@@ -177,18 +379,50 @@ class PropertyDetailSerializer(serializers.ModelSerializer):
         read_only=True, allow_null=True
     )
     assigned_realtor = RealtorShortSerializer(read_only=True, allow_null=True)
-    apartment_details = ApartmentDetailsPublicSerializer(
+    price_history = serializers.SerializerMethodField()
+    is_price_reduced = serializers.SerializerMethodField()
+    # Same three card fields as the list endpoint. /favorites and /compare
+    # hydrate their cards from THIS endpoint (they store only slugs), so
+    # without them the identical card would render differently there.
+    is_new = serializers.SerializerMethodField()
+
+    def get_is_new(self, obj) -> bool:
+        return is_new_listing(obj)
+    # ⭐ The FULL per-type characteristics (see the block above); the list
+    # serializer keeps the small ones.
+    apartment_details = ApartmentDetailsDetailSerializer(
         read_only=True, allow_null=True
     )
-    house_details = HouseDetailsPublicSerializer(read_only=True, allow_null=True)
-    land_plot_details = LandPlotDetailsPublicSerializer(
+    house_details = HouseDetailsDetailSerializer(read_only=True, allow_null=True)
+    land_plot_details = LandPlotDetailsDetailSerializer(
         read_only=True, allow_null=True
     )
-    commercial_details = CommercialDetailsPublicSerializer(
+    commercial_details = CommercialDetailsDetailSerializer(
         read_only=True, allow_null=True
     )
     photos = PropertyPhotoPublicSerializer(many=True, read_only=True)
     videos = PropertyVideoPublicSerializer(many=True, read_only=True)
+
+    def _history(self, obj):
+        # Prefetched by the view (`prefetch_related("price_history")`), so this is
+        # already ordered ascending by the model's Meta.ordering.
+        return list(obj.price_history.all())
+
+    def get_price_history(self, obj):
+        return PriceHistoryPublicSerializer(self._history(obj), many=True).data
+
+    def get_is_price_reduced(self, obj) -> bool:
+        """
+        True when the current price is BELOW the highest price ever recorded for
+        this listing. We compare against the PEAK (max) rather than the immediately
+        previous price so a genuine markdown still reads as "снижена" even after a
+        small later bump — which is the signal buyers actually care about.
+        """
+        history = self._history(obj)
+        if len(history) < 2 or obj.price is None:
+            return False
+        peak = max(h.price for h in history)
+        return obj.price < peak
 
     class Meta:
         model = Property
@@ -198,7 +432,9 @@ class PropertyDetailSerializer(serializers.ModelSerializer):
             "slug",
             "property_type",
             "deal_type",
+            "market_type",
             "price",
+            "old_price",
             "currency",
             "city",
             "district",
@@ -210,6 +446,8 @@ class PropertyDetailSerializer(serializers.ModelSerializer):
             "public_latitude",
             "public_longitude",
             "updated_at",
+            # JSON-LD datePosted on the property page.
+            "published_at",
             "assigned_realtor",
             "apartment_details",
             "house_details",
@@ -217,6 +455,51 @@ class PropertyDetailSerializer(serializers.ModelSerializer):
             "commercial_details",
             "photos",
             "videos",
+            "price_history",
+            "is_price_reduced",
+            "is_new",
+        ]
+
+
+class PropertyArchivedPublicSerializer(serializers.ModelSerializer):
+    """
+    What the public page of an ARCHIVED listing may show (2026-11-15).
+
+    The page answers 200 + noindex with «снят с продажи» and similar objects,
+    so an old link or a search result does not dead-end in a 404. Archiving is
+    also the CRM's soft delete (it needs `delete_property`), and an owner may
+    have asked for the listing to come down, so this is DELIBERATELY minimal:
+    type, size and city/district for the heading and the similar-objects block.
+    ⛔ No price, photos, address, coordinates, description or realtor here.
+    """
+
+    city = CityShortSerializer(read_only=True, allow_null=True)
+    district = DistrictShortSerializer(read_only=True, allow_null=True)
+    apartment_details = ApartmentDetailsPublicSerializer(read_only=True, allow_null=True)
+    house_details = HouseDetailsPublicSerializer(read_only=True, allow_null=True)
+    land_plot_details = LandPlotDetailsPublicSerializer(read_only=True, allow_null=True)
+    commercial_details = CommercialDetailsPublicSerializer(
+        read_only=True, allow_null=True
+    )
+    is_archived = serializers.SerializerMethodField()
+
+    def get_is_archived(self, obj) -> bool:
+        return True
+
+    class Meta:
+        model = Property
+        fields = [
+            "id",
+            "slug",
+            "property_type",
+            "deal_type",
+            "city",
+            "district",
+            "apartment_details",
+            "house_details",
+            "land_plot_details",
+            "commercial_details",
+            "is_archived",
         ]
 
 
@@ -226,6 +509,62 @@ class CrmPropertyListSerializer(serializers.ModelSerializer):
     agency = AgencyShortSerializer(read_only=True, allow_null=True)
     created_by = RealtorShortSerializer(read_only=True, allow_null=True)
     assigned_realtor = RealtorShortSerializer(read_only=True, allow_null=True)
+    # Owner presence flag for the "⚠ Собственник не указан" list indicator.
+    # CRM-only serializer; owner data is never exposed publicly.
+    has_owner = serializers.SerializerMethodField()
+    owner_name = serializers.CharField(source="owner.full_name", read_only=True, default=None)
+    can_delete = serializers.SerializerMethodField()
+    can_archive = serializers.SerializerMethodField()
+    can_restore = serializers.SerializerMethodField()
+
+    def _user(self):
+        request = self.context.get("request")
+        return getattr(request, "user", None)
+
+    def get_can_delete(self, obj) -> bool:
+        """
+        Whether the current user may HARD delete this property — owner or staff
+        AND holding the delete_property capability. Gates the red delete button.
+        """
+        user = self._user()
+        if user is None:
+            return False
+        return user_can_access_crm_property(user, obj) and crm_user_has_capability(
+            user, "delete_property"
+        )
+
+    def get_can_archive(self, obj) -> bool:
+        """
+        Whether the current user may archive (soft delete) this property: access
+        + delete_property capability, and the property is not already archived.
+        Gates the grey archive button.
+        """
+        user = self._user()
+        if user is None:
+            return False
+        return (
+            obj.status != PropertyStatus.ARCHIVED
+            and user_can_access_crm_property(user, obj)
+            and crm_user_has_capability(user, "delete_property")
+        )
+
+    def get_can_restore(self, obj) -> bool:
+        """
+        Whether the current user may restore this property from archive (status
+        -> draft via to_draft): access + edit_property capability, and the
+        property is currently archived. Gates the "Восстановить" button.
+        """
+        user = self._user()
+        if user is None:
+            return False
+        return (
+            obj.status == PropertyStatus.ARCHIVED
+            and user_can_access_crm_property(user, obj)
+            and crm_user_has_capability(user, "edit_property")
+        )
+
+    def get_has_owner(self, obj) -> bool:
+        return obj.owner_id is not None
 
     class Meta:
         model = Property
@@ -253,6 +592,11 @@ class CrmPropertyListSerializer(serializers.ModelSerializer):
             "agency",
             "created_by",
             "assigned_realtor",
+            "has_owner",
+            "owner_name",
+            "can_delete",
+            "can_archive",
+            "can_restore",
         ]
 
 
@@ -327,6 +671,8 @@ class CrmPropertyDetailSerializer(serializers.ModelSerializer):
     assigned_realtor = RealtorShortSerializer(read_only=True, allow_null=True)
     created_by = RealtorShortSerializer(read_only=True, allow_null=True)
     agency = AgencyShortSerializer(read_only=True, allow_null=True)
+    # Owner (собственник) — CRM-only nested read. Never in any public serializer.
+    owner = OwnerShortSerializer(read_only=True, allow_null=True)
     apartment_details = CrmApartmentDetailsSerializer(
         read_only=True, allow_null=True
     )
@@ -376,6 +722,7 @@ class CrmPropertyDetailSerializer(serializers.ModelSerializer):
             "agency",
             "created_by",
             "assigned_realtor",
+            "owner",
             "apartment_details",
             "house_details",
             "land_plot_details",
@@ -396,6 +743,13 @@ class CrmPropertyWriteSerializer(serializers.ModelSerializer):
         required=False,
         allow_null=False,
     )
+    # Owner link — optional (nullable). Standard FK write; the Owner record itself
+    # is created/edited via /api/crm/owners/ (the modal), then linked here by id.
+    owner = serializers.PrimaryKeyRelatedField(
+        queryset=Owner.objects.all(),
+        required=False,
+        allow_null=True,
+    )
 
     class Meta:
         model = Property
@@ -404,6 +758,7 @@ class CrmPropertyWriteSerializer(serializers.ModelSerializer):
             "crm_property_id",
             "agency",
             "assigned_realtor",
+            "owner",
             "deal_type",
             "property_type",
             "market_type",
@@ -568,6 +923,16 @@ class CrmPropertyWriteSerializer(serializers.ModelSerializer):
 
 class CrmPropertyPhotoSerializer(serializers.ModelSerializer):
     """CRM read representation for property photos."""
+
+    # Declared explicitly so these render through `media_url` like every other
+    # media path. Left to DRF, ModelSerializer would use its own FileField, which
+    # applies build_absolute_uri and would put `http://<backend-host>/media/…`
+    # here under the local backend while the public photo serializer next door
+    # returned `/media/…`. That split is what common/media_urls.py removed.
+    original_file = MediaURLField()
+    image_large = MediaURLField()
+    image_medium = MediaURLField()
+    image_thumb = MediaURLField()
 
     class Meta:
         model = PropertyPhoto

@@ -1,14 +1,35 @@
 "use client";
 
 import { Fragment, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import Link from "next/link";
+import { useSearchParams } from "next/navigation";
 import { fetchWithCrmAuthRetry, getCrmAccessToken } from "@/lib/crmAuth";
-import { playCrmNewInquirySound } from "@/lib/crmInquiryNotifySound";
-import { isCabinetAdminRole } from "@/lib/employeeUser";
+import { crmBulk, returnCrmItem, takeCrmItem, type CrmQueueScope } from "@/lib/crmQueue";
+import {
+  applyCrmReadOptimistic,
+  refreshCrmUnreadCounts,
+  useCrmReadStateRefresh,
+} from "@/lib/crmUnreadCounts";
+import { isCabinetAdminRole, roleGetsUnreadIndicator } from "@/lib/employeeUser";
 import { cn } from "@/lib/utils";
 import { useEmployeeUser } from "@/components/account/EmployeeAuthContext";
+import {
+  CrmBulkToolbar,
+  FreeBadge,
+  QueueScopeFilter,
+  confirmBulkDelete,
+} from "@/components/account/CrmQueueControls";
+
+import { usePageLoading } from "@/components/layout/pageLoadingSignal";
 
 const INQUIRIES_POLL_INTERVAL_MS = 15_000;
 const NEW_INQUIRY_HIGHLIGHT_MS = 45_000;
+
+type LeadPropertyRef = {
+  id: number;
+  crm_property_id?: string | null;
+  title_generated?: string | null;
+};
 
 type LeadRow = {
   id: number;
@@ -17,7 +38,14 @@ type LeadRow = {
   client_message: string;
   status: string;
   created_at: string;
+  property: LeadPropertyRef | null;
   assigned_realtor: { id: number; first_name: string; last_name: string } | null;
+  /** Не открывал ЛИ ЭТОТ сотрудник эту заявку. Аннотация с сервера, личная —
+      см. `common.crm_unread`. Для не-риэлтора всегда false. */
+  is_unread?: boolean;
+  /** Без ответственного — «Свободная». Риэлтору видна, но только посмотреть и
+      взять: телефон маскирован, статус/заметки — после «Взять в работу». */
+  is_free?: boolean;
 };
 
 type RealtorOpt = { id: number; display_name: string };
@@ -93,12 +121,47 @@ function formatPersonName(
   return s || "—";
 }
 
+/**
+ * Источник заявки: если объект не привязан — заявка пришла с главной страницы;
+ * иначе показываем PID (ссылкой на карточку объекта, как в таблице объектов CRM)
+ * и сгенерированный заголовок.
+ */
+function LeadSourceCell({ property }: { property: LeadPropertyRef | null }) {
+  if (!property) {
+    return (
+      <span className="inline-flex w-fit rounded-full bg-slate-100 px-2 py-0.5 text-xs font-medium text-slate-700">
+        Главная страница
+      </span>
+    );
+  }
+  const pid = property.crm_property_id ?? String(property.id);
+  const title = property.title_generated?.trim();
+  return (
+    <div className="flex flex-col gap-0.5">
+      <Link
+        href={`/account/properties/${property.id}`}
+        className="w-fit font-mono text-xs font-medium text-sky-700 hover:underline"
+      >
+        {pid}
+      </Link>
+      {title ? (
+        <span className="max-w-[16rem] truncate text-xs text-slate-500" title={title}>
+          {title}
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
 function LeadNotesHistoryPanel({
   leadId,
   viewer,
+  canWrite,
 }: {
   leadId: number;
   viewer: { id: number; first_name: string; last_name: string };
+  /** Свободная заявка у риэлтора — только чтение (сервер ответил бы 403). */
+  canWrite: boolean;
 }) {
   const [notes, setNotes] = useState<NoteApiRow[]>([]);
   const [history, setHistory] = useState<HistoryApiRow[]>([]);
@@ -199,23 +262,29 @@ function LeadNotesHistoryPanel({
             ))}
           </ul>
         )}
-        <div className="space-y-2">
-          <textarea
-            className="min-h-[4.5rem] w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400"
-            placeholder="Текст заметки…"
-            value={noteText}
-            disabled={noteBusy}
-            onChange={(e) => setNoteText(e.target.value)}
-          />
-          <button
-            type="button"
-            className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-            disabled={noteBusy || !noteText.trim()}
-            onClick={() => void addNote()}
-          >
-            Добавить заметку
-          </button>
-        </div>
+        {canWrite ? (
+          <div className="space-y-2">
+            <textarea
+              className="min-h-[4.5rem] w-full rounded-md border border-slate-200 bg-white px-2 py-1.5 text-sm text-slate-900 placeholder:text-slate-400"
+              placeholder="Текст заметки…"
+              value={noteText}
+              disabled={noteBusy}
+              onChange={(e) => setNoteText(e.target.value)}
+            />
+            <button
+              type="button"
+              className="rounded-md bg-slate-900 px-3 py-1.5 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+              disabled={noteBusy || !noteText.trim()}
+              onClick={() => void addNote()}
+            >
+              Добавить заметку
+            </button>
+          </div>
+        ) : (
+          <p className="text-xs text-slate-500">
+            Заметки можно добавлять после «Взять в работу».
+          </p>
+        )}
       </div>
       <div className="space-y-3">
         <h3 className="text-sm font-semibold text-slate-900">История действий</h3>
@@ -268,16 +337,35 @@ function normalizeRealtorList(data: unknown): RealtorOpt[] {
 export function AccountInquiriesTable() {
   const user = useEmployeeUser();
   const isAdmin = isCabinetAdminRole(user.role);
+  /** Участник очереди: берёт и возвращает заявки. Суперадмин/админ — нет. */
+  const isRealtor = roleGetsUnreadIndicator(user.role);
+  const searchParams = useSearchParams();
+  const deepLinkLeadId = Number(searchParams.get("lead")) || null;
   const canView =
     isAdmin || (user.crm_capabilities?.view_clients ?? false);
   const canChangeStatus =
     isAdmin || (user.crm_capabilities?.change_status ?? false);
 
   const [rows, setRows] = useState<LeadRow[] | null>(null);
+  /** Current rows for callbacks that must read them synchronously. */
+  const rowsRef = useRef<LeadRow[] | null>(null);
+  rowsRef.current = rows;
+
+  /* Holds the global navigation indicator until the content the user
+     navigated for is really on screen. A skeleton is not a loaded page.
+     See components/layout/pageLoadingSignal.ts. `rows === null` IS this table's loading state — it renders
+     «Загрузка…» until the first response lands. */
+  usePageLoading(rows === null);
   const [realtors, setRealtors] = useState<RealtorOpt[]>([]);
   const [error, setError] = useState("");
   const [statusFilter, setStatusFilter] = useState("");
   const [assignedFilter, setAssignedFilter] = useState("");
+  const [scope, setScope] = useState<CrmQueueScope>("");
+  const [queueBusy, setQueueBusy] = useState<number | null>(null);
+  const [notice, setNotice] = useState("");
+  /** Какую ссылку из колокольчика уже обработали — чтобы опрос раз в 15 с не
+      раскрывал карточку заново после того, как её свернули. */
+  const handledDeepLinkRef = useRef<number | null>(null);
   const [revealed, setRevealed] = useState<Record<number, string>>({});
   const [revealBusy, setRevealBusy] = useState<number | null>(null);
   const [expandedLeadId, setExpandedLeadId] = useState<number | null>(null);
@@ -291,9 +379,10 @@ export function AccountInquiriesTable() {
     const p = new URLSearchParams();
     if (statusFilter) p.set("status", statusFilter);
     if (isAdmin && assignedFilter) p.set("assigned_to", assignedFilter);
+    if (scope) p.set("scope", scope);
     const s = p.toString();
     return s ? `?${s}` : "";
-  }, [statusFilter, assignedFilter, isAdmin]);
+  }, [statusFilter, assignedFilter, isAdmin, scope]);
 
   const newArrivalSet = useMemo(
     () => new Set(newArrivalHighlightIds),
@@ -406,8 +495,14 @@ export function AccountInquiriesTable() {
       const prevKnown = knownIdsRef.current;
       const freshIds = list.map((r) => r.id).filter((id) => !prevKnown.has(id));
       if (freshIds.length > 0) {
-        playCrmNewInquirySound();
+        /* ⚠ ЗВУК ЗДЕСЬ БОЛЬШЕ НЕ ИГРАЕТСЯ, НАМЕРЕННО. Он принадлежит одному
+           хранилищу счётчиков (`lib/crmUnreadCounts.ts`): только там известен
+           личный переключатель риэлтора, и только там гарантировано «на рост и
+           не при загрузке». Два источника звука означали бы двойной сигнал на
+           этой странице и звонок в обход выключателя. Подсветку «новая заявка»
+           оставляем — это сессионный маркер прибытия, а не прочтения. */
         registerNewArrivals(freshIds);
+        refreshCrmUnreadCounts();
       }
       setRows(list);
       knownIdsRef.current = new Set(list.map((r) => r.id));
@@ -427,6 +522,13 @@ export function AccountInquiriesTable() {
     }, INQUIRIES_POLL_INTERVAL_MS);
     return () => clearInterval(id);
   }, [canView, pollLeads]);
+
+  /* The bell / sidebar store changed (new notification found by the 15 s
+     poll, «Прочитать все», a bulk action) → re-read the rows so the unread
+     dots follow the same single source. */
+  useCrmReadStateRefresh(() => {
+    void pollLeads();
+  });
 
   useEffect(() => {
     if (!isAdmin) return;
@@ -470,6 +572,186 @@ export function AccountInquiriesTable() {
     }
   };
 
+  /**
+   * Отметить заявку прочитанной — ТОЛЬКО при раскрытии её карточки.
+   *
+   * ⛔ Никогда не зовите это из `load()` / `pollLeads()`: открытие СПИСКА
+   * прочтением не является, и обнуление счётчика при заходе на страницу
+   * уничтожило бы весь смысл счётчика.
+   *
+   * Оптимистично гасим маркер строки, затем просим общий счётчик пересчитаться.
+   * Отказ сети откатывает маркер — «прочитано», которого нет на сервере, врёт.
+   */
+  const markLeadRead = useCallback(async (id: number) => {
+    /* `prev === null` — таблица ещё грузится. Возвращаем prev как есть: сложить
+       её в `[]` значило бы подменить «загрузка» на «заявок нет». */
+    const setUnread = (id_: number, value: boolean) =>
+      setRows((prev) =>
+        prev === null
+          ? prev
+          : prev.map((r) => (r.id === id_ ? { ...r, is_unread: value } : r)),
+      );
+    const wasUnread = Boolean(rowsRef.current?.find((r) => r.id === id)?.is_unread);
+    setUnread(id, false);
+    // The sidebar badge and the bell drop immediately, then the poll confirms.
+    if (wasUnread) applyCrmReadOptimistic({ inquiries: 1 });
+    try {
+      const res = await fetchWithCrmAuthRetry(`/api/crm/leads/${id}/mark-read/`, {
+        method: "POST",
+      });
+      if (!res.ok) throw new Error("mark-read failed");
+    } catch {
+      setUnread(id, true);
+    }
+    applyCrmReadOptimistic({}); // confirm with the server either way
+  }, []);
+
+  /* ---------------- Bulk selection and actions (common/crm_bulk.py) ---------- */
+  const [selected, setSelected] = useState<Set<number>>(new Set());
+  const [bulkBusy, setBulkBusy] = useState(false);
+
+  useEffect(() => {
+    setSelected(new Set());
+  }, [query]);
+
+  const toggleOne = (id: number) =>
+    setSelected((cur) => {
+      const next = new Set(cur);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+
+  const allOnPageSelected = (rows ?? []).length > 0 && (rows ?? []).every((r) => selected.has(r.id));
+  const toggleAll = () =>
+    setSelected(allOnPageSelected ? new Set() : new Set((rows ?? []).map((r) => r.id)));
+
+  const runBulk = async (
+    action: "mark-read" | "hide" | "unhide" | "delete",
+    target: { ids: number[] } | { all: true },
+  ) => {
+    setBulkBusy(true);
+    setError("");
+    setNotice("");
+    const affected = "ids" in target ? new Set(target.ids) : new Set((rows ?? []).map((r) => r.id));
+    const unreadAffected = (rows ?? []).filter((r) => affected.has(r.id) && r.is_unread).length;
+    // Optimistic: dots, sidebar badge and bell change before the network answers.
+    if (action === "mark-read" || action === "hide") {
+      setRows((prev) =>
+        prev === null ? prev : prev.map((r) => (affected.has(r.id) ? { ...r, is_unread: false } : r)),
+      );
+      applyCrmReadOptimistic({ inquiries: unreadAffected, notifications: unreadAffected });
+    }
+    const res = await crmBulk("lead", action, target, query);
+    setBulkBusy(false);
+    if (!res.ok) {
+      setError(res.message);
+      void pollLeads();
+      applyCrmReadOptimistic({}); // undo the optimistic drop with the server's truth
+      return;
+    }
+    const done = new Set(res.ids);
+    if (action === "hide" || action === "unhide" || action === "delete") {
+      setRows((prev) => (prev === null ? prev : prev.filter((r) => !done.has(r.id))));
+    }
+    setSelected(new Set());
+    setNotice(
+      {
+        "mark-read": `Отмечено прочитанными: ${res.count}.`,
+        hide: `Скрыто: ${res.count}. Их можно вернуть из «Архива».`,
+        unhide: `Возвращено из архива: ${res.count}.`,
+        delete: `Удалено: ${res.count}.`,
+      }[action],
+    );
+    applyCrmReadOptimistic({});
+  };
+
+  const selectedIds = () => [...selected];
+  const onBulkDelete = () => {
+    const ids = selectedIds();
+    if (!ids.length || !confirmBulkDelete(ids.length)) return;
+    void runBulk("delete", { ids });
+  };
+
+  /** «Взять в работу». Проигравший гонку получает 409 — строка уходит из его
+      списка, потому что заявка теперь чужая. */
+  const takeLead = async (id: number) => {
+    setQueueBusy(id);
+    setError("");
+    setNotice("");
+    const res = await takeCrmItem<Partial<LeadRow>>("lead", id);
+    setQueueBusy(null);
+    if (res.ok) {
+      setRows((prev) =>
+        prev === null ? prev : prev.map((r) => (r.id === id ? { ...r, ...res.data, is_free: false } : r)),
+      );
+      setNotice("Заявка взята в работу.");
+      return;
+    }
+    setError(res.message);
+    if (res.conflict) {
+      setRows((prev) => (prev === null ? prev : prev.filter((r) => r.id !== id)));
+      if (expandedLeadId === id) setExpandedLeadId(null);
+    }
+  };
+
+  const returnLead = async (id: number) => {
+    if (!window.confirm("Вернуть заявку в общие? Её снова увидят все риэлторы.")) return;
+    setQueueBusy(id);
+    setError("");
+    setNotice("");
+    const res = await returnCrmItem<Partial<LeadRow>>("lead", id);
+    setQueueBusy(null);
+    if (!res.ok) {
+      setError(res.message);
+      return;
+    }
+    setRevealed((prev) => {
+      const next = { ...prev };
+      delete next[id];
+      return next;
+    });
+    setRows((prev) => {
+      if (prev === null) return prev;
+      if (scope === "mine") return prev.filter((r) => r.id !== id);
+      return prev.map((r) => (r.id === id ? { ...r, ...res.data, is_free: true } : r));
+    });
+    setNotice("Заявка возвращена в общие.");
+  };
+
+  /* Ссылка из колокольчика: /account/inquiries?lead=<id>. Раскрываем карточку
+     (это и есть «открыл заявку» — ставит отметку прочтения) и прокручиваем к
+     ней. Одна ссылка обрабатывается один раз. */
+  useEffect(() => {
+    if (!deepLinkLeadId || rows === null) return;
+    if (handledDeepLinkRef.current === deepLinkLeadId) return;
+    handledDeepLinkRef.current = deepLinkLeadId;
+    const row = rows.find((r) => r.id === deepLinkLeadId);
+    if (!row) {
+      if (scope || statusFilter || assignedFilter) {
+        // Скрыта фильтром — сбрасываем фильтры и пробуем ещё раз на СВЕЖЕМ
+        // списке: rows=null заставляет эффект дождаться перезагрузки, иначе
+        // он сверился бы со старым отфильтрованным списком.
+        handledDeepLinkRef.current = null;
+        setRows(null);
+        setScope("");
+        setStatusFilter("");
+        setAssignedFilter("");
+        return;
+      }
+      setNotice("Эта заявка вам больше недоступна — возможно, её уже взял другой риэлтор.");
+      return;
+    }
+    setExpandedLeadId(deepLinkLeadId);
+    dismissNewHighlight(deepLinkLeadId);
+    void markLeadRead(deepLinkLeadId);
+    window.requestAnimationFrame(() => {
+      document
+        .getElementById(`lead-row-${deepLinkLeadId}`)
+        ?.scrollIntoView({ block: "center", behavior: "smooth" });
+    });
+  }, [deepLinkLeadId, rows, scope, statusFilter, assignedFilter, dismissNewHighlight, markLeadRead]);
+
   const revealPhone = async (id: number) => {
     setRevealBusy(id);
     setError("");
@@ -509,6 +791,10 @@ export function AccountInquiriesTable() {
   return (
     <div className="mt-6 space-y-4">
       <div className="flex flex-wrap items-end gap-3">
+        <div className="flex flex-col gap-1 text-xs font-medium text-slate-600">
+          Заявки
+          <QueueScopeFilter value={scope} onChange={setScope} showArchive={isRealtor} />
+        </div>
         <label className="flex flex-col gap-1 text-xs font-medium text-slate-600">
           Статус
           <select
@@ -544,17 +830,47 @@ export function AccountInquiriesTable() {
       </div>
 
       {error && <p className="text-sm text-red-600">{error}</p>}
+      {notice && !error && <p className="text-sm text-emerald-700">{notice}</p>}
+
+      {rows.length > 0 ? (
+        <CrmBulkToolbar
+          selectedCount={selected.size}
+          busy={bulkBusy}
+          isRealtor={isRealtor}
+          isStaff={isAdmin}
+          inArchive={scope === "archive"}
+          onMarkRead={() => void runBulk("mark-read", { ids: selectedIds() })}
+          onMarkAllRead={() => void runBulk("mark-read", { all: true })}
+          onHide={() => void runBulk("hide", { ids: selectedIds() })}
+          onUnhide={() => void runBulk("unhide", { ids: selectedIds() })}
+          onDelete={onBulkDelete}
+          onClear={() => setSelected(new Set())}
+        />
+      ) : null}
 
       {rows.length === 0 ? (
-        <p className="text-sm text-slate-600">Заявок по выбранным фильтрам нет.</p>
+        <p className="text-sm text-slate-600">
+          {scope === "archive" ? "В архиве пусто." : "Заявок по выбранным фильтрам нет."}
+        </p>
       ) : (
         <div className="overflow-x-auto rounded-lg border border-slate-200 bg-white shadow-sm">
           <table className="min-w-full border-collapse text-left text-sm">
             <thead>
               <tr className="border-b border-slate-200 bg-slate-50 text-xs font-semibold uppercase tracking-wide text-slate-500">
+                <th className="w-10 px-3 py-2.5">
+                  <input
+                    type="checkbox"
+                    aria-label="Выбрать все"
+                    title="Выбрать все"
+                    checked={allOnPageSelected}
+                    onChange={toggleAll}
+                    className="h-4 w-4 cursor-pointer accent-blue-600"
+                  />
+                </th>
                 <th className="px-3 py-2.5">Имя</th>
                 <th className="px-3 py-2.5">Телефон</th>
                 <th className="px-3 py-2.5">Сообщение</th>
+                <th className="px-3 py-2.5">Источник</th>
                 <th className="px-3 py-2.5">Статус</th>
                 <th className="px-3 py-2.5">Создана</th>
                 <th className="px-3 py-2.5">Действия</th>
@@ -562,18 +878,50 @@ export function AccountInquiriesTable() {
               </tr>
             </thead>
             <tbody>
-                           {rows.map((r) => (
+                           {rows.map((r) => {
+                /* Свободная заявка у риэлтора — только посмотреть и взять. */
+                const lookOnly = isRealtor && Boolean(r.is_free);
+                const isMine = r.assigned_realtor?.id === user.id;
+                return (
                 <Fragment key={r.id}>
                 <tr
+                  id={`lead-row-${r.id}`}
                   className={cn(
                     "border-b border-slate-100 last:border-0 transition-colors duration-300",
                     newArrivalSet.has(r.id) &&
                       "bg-amber-50/90 shadow-[inset_3px_0_0_0] shadow-amber-400",
                   )}
                 >
+                  <td className="px-3 py-2.5">
+                    <input
+                      type="checkbox"
+                      aria-label={`Выбрать заявку ${r.client_name}`}
+                      checked={selected.has(r.id)}
+                      onChange={() => toggleOne(r.id)}
+                      className="h-4 w-4 cursor-pointer accent-blue-600"
+                    />
+                  </td>
                   <td className="px-3 py-2.5 font-medium text-slate-900">
                     <div className="flex flex-wrap items-center gap-2">
-                      <span>{r.client_name}</span>
+                      {/* Маркер НЕПРОЧИТАННОГО: точка цвета внимания + жирное
+                          начертание имени. Намеренно скромно — строку не
+                          перекрашиваем, это не редизайн; и намеренно НЕ теми же
+                          средствами, что янтарная подсветка «новая заявка»
+                          выше: та живёт 45 секунд в этой вкладке, а эта
+                          отметка — состояние на сервере и переживёт перезаход. */}
+                      {r.is_unread ? (
+                        <span
+                          className="h-2 w-2 shrink-0 rounded-full bg-accent"
+                          aria-hidden
+                        />
+                      ) : null}
+                      <span className={r.is_unread ? "font-semibold" : undefined}>
+                        {r.client_name}
+                      </span>
+                      {r.is_unread ? (
+                        <span className="sr-only">Не просмотрено</span>
+                      ) : null}
+                      {r.is_free ? <FreeBadge /> : null}
                       {newArrivalSet.has(r.id) ? (
                         <span className="inline-flex items-center rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-semibold uppercase tracking-wide text-amber-950 ring-1 ring-amber-300/80">
                           Новая заявка
@@ -581,11 +929,16 @@ export function AccountInquiriesTable() {
                       ) : null}
                     </div>
                   </td>
-                  <td className="px-3 py-2.5 font-mono text-slate-800">
+                  {/* whitespace-nowrap: без него маскированный номер ломается
+                      на 2–3 строки внутри overflow-x-auto на узких экранах. */}
+                  <td className="whitespace-nowrap px-3 py-2.5 font-mono text-slate-800">
                     {revealed[r.id] ?? r.client_phone}
                   </td>
                   <td className="max-w-xs truncate px-3 py-2.5 text-slate-600" title={r.client_message}>
                     {r.client_message?.trim() ? r.client_message : "—"}
+                  </td>
+                  <td className="px-3 py-2.5">
+                    <LeadSourceCell property={r.property} />
                   </td>
                   <td className="px-3 py-2.5">
                     <div className="flex flex-col gap-1.5">
@@ -594,7 +947,7 @@ export function AccountInquiriesTable() {
                       >
                         {STATUS_LABELS[r.status] ?? r.status}
                       </span>
-                      {canChangeStatus ? (
+                      {canChangeStatus && !lookOnly ? (
                         <select
                           className="max-w-[11rem] rounded border border-slate-200 bg-white px-1.5 py-1 text-xs text-slate-900"
                           value={
@@ -623,18 +976,54 @@ export function AccountInquiriesTable() {
                     {r.created_at ? new Date(r.created_at).toLocaleString("ru-RU") : "—"}
                   </td>
                   <td className="px-3 py-2.5">
-                    {revealed[r.id] ? (
-                      <span className="text-xs text-slate-500">Номер открыт</span>
-                    ) : (
-                      <button
-                        type="button"
-                        className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
-                        disabled={revealBusy === r.id}
-                        onClick={() => void revealPhone(r.id)}
-                      >
-                        {revealBusy === r.id ? "…" : "Показать телефон"}
-                      </button>
-                    )}
+                    <div className="flex flex-col items-start gap-1.5">
+                      {lookOnly ? (
+                        <button
+                          type="button"
+                          className="rounded-md bg-blue-600 px-2.5 py-1 text-xs font-semibold text-white hover:bg-blue-700 disabled:opacity-50"
+                          disabled={queueBusy === r.id}
+                          onClick={() => void takeLead(r.id)}
+                        >
+                          {queueBusy === r.id ? "…" : "Взять в работу"}
+                        </button>
+                      ) : revealed[r.id] ? (
+                        <span className="text-xs text-slate-500">Номер открыт</span>
+                      ) : (
+                        <button
+                          type="button"
+                          className="rounded-md bg-slate-900 px-2.5 py-1 text-xs font-medium text-white hover:bg-slate-800 disabled:opacity-50"
+                          disabled={revealBusy === r.id}
+                          onClick={() => void revealPhone(r.id)}
+                        >
+                          {revealBusy === r.id ? "…" : "Показать телефон"}
+                        </button>
+                      )}
+                      {/* Вернуть можно только свою заявку без объекта: заявка
+                          по объекту остаётся у риэлтора этого объекта. */}
+                      {isRealtor && isMine && !r.property ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-slate-600 underline-offset-2 hover:text-slate-900 hover:underline disabled:opacity-50"
+                          disabled={queueBusy === r.id}
+                          onClick={() => void returnLead(r.id)}
+                        >
+                          Вернуть в общие
+                        </button>
+                      ) : null}
+                      {/* Личный архив: свою или свободную можно скрыть у себя. */}
+                      {isRealtor ? (
+                        <button
+                          type="button"
+                          className="text-xs font-medium text-slate-500 underline-offset-2 hover:text-slate-900 hover:underline disabled:opacity-50"
+                          disabled={bulkBusy}
+                          onClick={() =>
+                            void runBulk(scope === "archive" ? "unhide" : "hide", { ids: [r.id] })
+                          }
+                        >
+                          {scope === "archive" ? "Вернуть из архива" : "Скрыть"}
+                        </button>
+                      ) : null}
+                    </div>
                   </td>
                   <td className="px-3 py-2.5">
                     <button
@@ -644,7 +1033,12 @@ export function AccountInquiriesTable() {
                       onClick={() => {
                         setExpandedLeadId((cur) => {
                           const next = cur === r.id ? null : r.id;
-                          if (next === r.id) dismissNewHighlight(r.id);
+                          if (next === r.id) {
+                            dismissNewHighlight(r.id);
+                            /* Раскрытие карточки — И ЕСТЬ «открыл заявку».
+                               Отдельной страницы у лида нет; это его карточка. */
+                            void markLeadRead(r.id);
+                          }
                           return next;
                         });
                       }}
@@ -655,7 +1049,7 @@ export function AccountInquiriesTable() {
                 </tr>
                 {expandedLeadId === r.id ? (
                   <tr className="border-b border-slate-100 bg-slate-50/50">
-                    <td colSpan={7} className="p-0">
+                    <td colSpan={9} className="p-0">
                       <LeadNotesHistoryPanel
                         leadId={r.id}
                         viewer={{
@@ -663,12 +1057,14 @@ export function AccountInquiriesTable() {
                           first_name: user.first_name,
                           last_name: user.last_name,
                         }}
+                        canWrite={!lookOnly}
                       />
                     </td>
                   </tr>
                 ) : null}
                 </Fragment>
-              ))}
+                );
+              })}
             </tbody>
           </table>
         </div>

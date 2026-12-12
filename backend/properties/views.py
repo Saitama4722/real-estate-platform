@@ -2,9 +2,11 @@ import logging
 from decimal import Decimal, InvalidOperation
 
 from django.db import transaction
-from django.db.models import F, Max, Prefetch
+from django.db.models import Count, F, IntegerField, Max, OuterRef, Prefetch, Q, Subquery
+from django.db.models.functions import Coalesce
 from django.http import Http404
 from django.shortcuts import get_object_or_404
+from django.utils import timezone
 from locations.choices import CommercialType
 from rest_framework import filters, mixins, status, viewsets
 from rest_framework.decorators import action
@@ -23,6 +25,12 @@ from properties.crm_publication import (
 )
 from properties.duplicate_detection import run_duplicate_check
 from properties.models import PhoneRevealLog, Property, PropertyContact, PropertyPhoto, PropertyVideo
+from properties.property_photo_images import (
+    COVER_PHOTO_ORDER,
+    MAX_PHOTOS_PER_PROPERTY,
+    PHOTO_LIMIT_CODE,
+    PHOTO_LIMIT_MESSAGE,
+)
 from properties.serializers import (
     CrmImportJobCreateSerializer,
     CrmImportJobDetailSerializer,
@@ -37,6 +45,7 @@ from properties.serializers import (
     CrmPropertyVideoWriteSerializer,
     CrmPropertyWriteSerializer,
     DuplicateCheckSerializer,
+    PropertyArchivedPublicSerializer,
     PropertyDetailSerializer,
     PropertyListSerializer,
 )
@@ -69,6 +78,35 @@ class PhoneRevealThrottle(SimpleRateThrottle):
         return self.cache_format % {"scope": self.scope, "ident": ident}
 
 
+#: Этаж presets accepted by `?floor_preset=` on the public list endpoint.
+FLOOR_PRESETS = {"not_first", "not_last", "not_first_not_last"}
+
+#: Header carrying how many listings the floor preset dropped for an unknown
+#: `floors_total`. A header rather than a JSON envelope: the list response is a
+#: bare array that every consumer already depends on.
+HIDDEN_UNKNOWN_FLOORS_HEADER = "X-Hidden-Unknown-Floors"
+
+
+def _cover_annotations() -> dict:
+    """Correlated subqueries: the cover photo's three URLs and the photo count."""
+    cover = PropertyPhoto.objects.filter(property=OuterRef("pk")).order_by(
+        *COVER_PHOTO_ORDER
+    )
+    count = (
+        PropertyPhoto.objects.filter(property=OuterRef("pk"))
+        .order_by()
+        .values("property")
+        .annotate(c=Count("id"))
+        .values("c")
+    )
+    return {
+        "cover_medium": Subquery(cover.values("image_medium")[:1]),
+        "cover_thumb": Subquery(cover.values("image_thumb")[:1]),
+        "cover_original": Subquery(cover.values("original_file")[:1]),
+        "photos_count": Coalesce(Subquery(count, output_field=IntegerField()), 0),
+    }
+
+
 class PropertyViewSet(ReadOnlyModelViewSet):
     permission_classes = [AllowAny]
     filter_backends = [filters.SearchFilter, filters.OrderingFilter]
@@ -88,6 +126,9 @@ class PropertyViewSet(ReadOnlyModelViewSet):
             "neighborhood",
             "residential_complex",
             "assigned_realtor",
+            # RealtorShortSerializer.is_public reads the reverse OneToOne;
+            # without this it would be one extra query per row.
+            "assigned_realtor__realtor_profile",
         )
 
         property_type = self.request.query_params.get("property_type")
@@ -152,6 +193,46 @@ class PropertyViewSet(ReadOnlyModelViewSet):
         if market_type and market_type in {c[0] for c in MarketType.choices}:
             qs = qs.filter(market_type=market_type)
 
+        # --- Этаж -----------------------------------------------------------
+        # Presets rather than a numeric band: buyers state objections ("not the
+        # ground floor", "not the top floor"), not floor ranges.
+        #
+        # Apartments only — `floor` lives on ApartmentDetails, where it is
+        # REQUIRED, so "not first" is always evaluable. `floors_total` is
+        # NULLABLE, so "not last" cannot be evaluated when the building height
+        # is unknown. Those listings are EXCLUDED (the preset is a hard
+        # constraint, and showing a possibly-top-floor flat would violate it)
+        # and COUNTED, so the UI can say how many disappeared instead of
+        # dropping them silently. The count is returned as a response header by
+        # `list()` below — it needs no change to the array response shape.
+        self._hidden_unknown_floors = 0
+        floor_preset = self.request.query_params.get("floor_preset")
+        if floor_preset in FLOOR_PRESETS:
+            if floor_preset in ("not_first", "not_first_not_last"):
+                qs = qs.filter(apartment_details__floor__gt=1)
+            if floor_preset in ("not_last", "not_first_not_last"):
+                # `apartment_details__isnull=False` matters: a plain
+                # `floors_total__isnull=True` would LEFT JOIN and also match
+                # houses/land, which have no apartment_details at all.
+                count_qs = qs.filter(
+                    apartment_details__isnull=False,
+                    apartment_details__floors_total__isnull=True,
+                )
+                # The SearchFilter backend runs in filter_queryset(), AFTER
+                # this method — the main queryset gets ?search for free, this
+                # count would not, and it over-reported hidden listings that
+                # never matched the search (review finding 6). Reusing the
+                # backend itself (same search_fields on this view) means the
+                # count can never drift from what the list actually matches.
+                count_qs = filters.SearchFilter().filter_queryset(
+                    self.request, count_qs, self
+                )
+                self._hidden_unknown_floors = count_qs.count()
+                qs = qs.filter(
+                    apartment_details__floors_total__isnull=False,
+                    apartment_details__floor__lt=F("apartment_details__floors_total"),
+                )
+
         house_area_min = _query_decimal("house_area_min")
         if house_area_min is not None:
             qs = qs.filter(house_details__house_area__gte=house_area_min)
@@ -200,11 +281,17 @@ class PropertyViewSet(ReadOnlyModelViewSet):
                 "house_details",
                 "land_plot_details",
                 "commercial_details",
-            ).prefetch_related(
-                Prefetch(
-                    "photos",
-                    queryset=PropertyPhoto.objects.order_by("sort_order", "pk"),
-                )
+            ).annotate(
+                # Peak historical price per row via a single aggregate join (no
+                # N+1) — the list serializer's is_price_reduced reads this.
+                peak_price=Max("price_history__price"),
+            ).annotate(
+                # ⭐ A card needs ONE photo, not all of them. The old
+                # `Prefetch("photos")` hydrated every photo row of every card
+                # just to read `[:1]`. These correlated subqueries pick the
+                # cover (COVER_PHOTO_ORDER) inside the SAME query and add no
+                # joins, so they cannot multiply the `Max(price_history)` join.
+                **_cover_annotations(),
             )
         elif self.action == "retrieve":
             qs = qs.select_related(
@@ -212,9 +299,26 @@ class PropertyViewSet(ReadOnlyModelViewSet):
                 "house_details",
                 "land_plot_details",
                 "commercial_details",
-            ).prefetch_related("photos", "videos")
+            ).prefetch_related(
+                # Detail returns ALL photos, cover (main) first.
+                Prefetch(
+                    "photos",
+                    queryset=PropertyPhoto.objects.order_by(*COVER_PHOTO_ORDER),
+                ),
+                "videos",
+                "price_history",
+            )
 
         return qs
+
+    def list(self, request, *args, **kwargs):
+        response = super().list(request, *args, **kwargs)
+        # Set by get_queryset() while applying the floor preset. Emitted only
+        # when non-zero so nothing changes for every other request.
+        hidden = getattr(self, "_hidden_unknown_floors", 0)
+        if hidden:
+            response[HIDDEN_UNKNOWN_FLOORS_HEADER] = str(hidden)
+        return response
 
     def get_object(self):
         lookup = self.kwargs.get(self.lookup_field)
@@ -222,12 +326,51 @@ class PropertyViewSet(ReadOnlyModelViewSet):
         if lookup is None:
             raise Http404
         s = str(lookup)
-        if s.isdigit():
+        # isascii: "²" and other Unicode digits pass isdigit() but int() raises.
+        if s.isascii() and s.isdigit():
             obj = get_object_or_404(queryset, pk=int(s))
         else:
             obj = get_object_or_404(queryset, slug=s)
         self.check_object_permissions(self.request, obj)
         return obj
+
+    def retrieve(self, request, *args, **kwargs):
+        """
+        Published listing → the full detail. ARCHIVED listing (sold / taken off
+        sale) → a minimal payload with `is_archived: true`, so the page can answer
+        200 + noindex with «снят с продажи» instead of a 404 (SEO policy,
+        docs/claude/seo.md). Draft, moderation and deleted rows stay a real 404.
+        Only `retrieve` does this: list, reveal_phone and lead validation still
+        see published rows only.
+        """
+        try:
+            return super().retrieve(request, *args, **kwargs)
+        except Http404:
+            archived = self._archived_object()
+            if archived is None:
+                raise
+            data = PropertyArchivedPublicSerializer(
+                archived, context=self.get_serializer_context()
+            ).data
+            return Response(data)
+
+    def _archived_object(self):
+        s = str(self.kwargs.get(self.lookup_field) or "")
+        if not s:
+            return None
+        qs = Property.objects.filter(status=PropertyStatus.ARCHIVED).select_related(
+            "city",
+            "district",
+            "apartment_details",
+            "house_details",
+            "land_plot_details",
+            "commercial_details",
+        )
+        # SLUG only, never the numeric id: archive is also the CRM soft delete,
+        # and sequential ids would let anyone enumerate removed listings.
+        if s.isascii() and s.isdigit():
+            return None
+        return qs.filter(slug=s).first()
 
     def get_serializer_class(self):
         if self.action == "retrieve":
@@ -342,16 +485,23 @@ class CrmPropertyViewSet(
     mixins.CreateModelMixin,
     mixins.RetrieveModelMixin,
     mixins.UpdateModelMixin,
+    mixins.DestroyModelMixin,
     viewsets.GenericViewSet,
 ):
     """
-    Internal CRM CRUD for properties (no DELETE).
+    Internal CRM CRUD for properties.
+
+    Soft delete: POST .../archive/  (status -> archived, recoverable).
+    Restore:     POST .../to_draft/ (status -> draft).
+    Hard delete: DELETE .../{id}/   (permanent; requires delete_property).
     Publication workflow: POST .../publish/, .../to_draft/, .../archive/.
     """
 
     permission_classes = [IsCrmUser, IsCrmPropertyStaffOrOwner]
-    filter_backends = [filters.SearchFilter, filters.OrderingFilter]
-    search_fields = ["crm_property_id", "title_generated", "public_address_text"]
+    # `search` is handled manually in get_queryset() (see below) so a pure-integer
+    # query can also match the numeric primary key, which DRF's SearchFilter cannot
+    # do. OrderingFilter is still applied for ?ordering=.
+    filter_backends = [filters.OrderingFilter]
     ordering_fields = ["created_at", "updated_at", "price", "published_at"]
     ordering = ["-created_at"]
 
@@ -363,12 +513,30 @@ class CrmPropertyViewSet(
             "residential_complex",
             "assigned_realtor",
             "created_by",
+            # Same reason as the public list: RealtorShortSerializer.is_public
+            # reads the reverse OneToOne on BOTH of these.
+            "assigned_realtor__realtor_profile",
+            "created_by__realtor_profile",
             "agency",
+            "owner",
             "apartment_details",
             "house_details",
             "land_plot_details",
             "commercial_details",
         )
+
+        search = (self.request.query_params.get("search") or "").strip()
+        if search:
+            # Match PID / title / public address (case-insensitive substring),
+            # plus an exact numeric primary-key match when the query is an integer.
+            search_q = (
+                Q(crm_property_id__icontains=search)
+                | Q(title_generated__icontains=search)
+                | Q(public_address_text__icontains=search)
+            )
+            if search.isdigit():
+                search_q |= Q(id=int(search))
+            qs = qs.filter(search_q)
 
         status = self.request.query_params.get("status")
         if status:
@@ -411,6 +579,28 @@ class CrmPropertyViewSet(
     def partial_update(self, request, *args, **kwargs):
         require_crm_capability(request, "edit_property")
         return super().partial_update(request, *args, **kwargs)
+
+    def perform_create(self, serializer):
+        # New CRM properties go live immediately: published on create.
+        serializer.save(
+            status=PropertyStatus.PUBLISHED,
+            is_published=True,
+            published_at=timezone.now(),
+        )
+
+    def destroy(self, request, *args, **kwargs):
+        # Hard delete — permanent. Gated by the same capability as archiving.
+        require_crm_capability(request, "delete_property")
+        return super().destroy(request, *args, **kwargs)
+
+    def perform_destroy(self, instance):
+        logger.info(
+            "crm_property_hard_deleted property_id=%s crm_property_id=%s user_id=%s",
+            instance.pk,
+            getattr(instance, "crm_property_id", None),
+            getattr(self.request.user, "pk", None),
+        )
+        instance.delete()
 
     def get_serializer_class(self):
         if self.action == "list":
@@ -533,7 +723,19 @@ class CrmPropertyPhotoViewSet(
 
     def create(self, request, *args, **kwargs):
         require_crm_capability(request, "edit_property")
-        return super().create(request, *args, **kwargs)
+        # Access check FIRST: a realtor who cannot see the property gets 404
+        # whatever the file is, instead of a file-validation 400.
+        prop = self._property()
+        serializer = self.get_serializer(data=request.data)
+        serializer.is_valid(raise_exception=True)
+        instance = self._create_photo(serializer, prop)
+        # The full CRM representation (id + derivative URLs), not just the three
+        # upload fields: the client appends it to the grid without refetching
+        # the whole list (the refetch-per-file storm was part of the old bug).
+        out = CrmPropertyPhotoSerializer(
+            instance, context=self.get_serializer_context()
+        )
+        return Response(out.data, status=status.HTTP_201_CREATED)
 
     def destroy(self, request, *args, **kwargs):
         require_crm_capability(request, "edit_property")
@@ -545,20 +747,47 @@ class CrmPropertyPhotoViewSet(
             pk=self.kwargs["property_pk"],
         )
 
-    def perform_create(self, serializer):
-        prop = self._property()
-        is_main = serializer.validated_data.get("is_main", False)
-        extra = {}
-        if "sort_order" not in serializer.validated_data:
-            current_max = (
-                PropertyPhoto.objects.filter(property=prop).aggregate(
-                    m=Max("sort_order")
-                )["m"]
-            )
-            extra["sort_order"] = (current_max if current_max is not None else -1) + 1
+    def _create_photo(self, serializer, prop):
+        """
+        Create one photo, enforcing the per-property limit and the main-photo rule.
+
+        ⭐ Everything below runs under a ROW LOCK on the property
+        (`select_for_update`), so concurrent uploads to the same property are
+        serialized. That makes the count check exact (49 existing + 3 parallel
+        uploads = one 201 and two 400s) and also fixes the old
+        `sort_order = max + 1` race. The lock is held while the server
+        compresses the file (≈0.2-1 s), which only delays other uploads to the
+        SAME property. SQLite ignores `select_for_update`, so the race itself
+        cannot be exercised by the test suite; it is reasoned, not measured.
+
+        Main photo: the server makes the new photo main when the property has
+        none; an existing main is taken away ONLY when the client explicitly
+        sends `is_main=true` (the serializer's default is False).
+        """
         with transaction.atomic():
-            if is_main:
-                PropertyPhoto.objects.filter(property=prop).update(is_main=False)
+            Property.objects.select_for_update().filter(pk=prop.pk).first()
+            existing = PropertyPhoto.objects.filter(property=prop)
+            count = existing.count()
+            if count >= MAX_PHOTOS_PER_PROPERTY:
+                raise ValidationError(
+                    {
+                        "detail": PHOTO_LIMIT_MESSAGE,
+                        "code": PHOTO_LIMIT_CODE,
+                        "limit": MAX_PHOTOS_PER_PROPERTY,
+                        "count": count,
+                    }
+                )
+            has_main = existing.filter(is_main=True).exists()
+            wants_main = bool(serializer.validated_data.get("is_main", False))
+            make_main = wants_main or not has_main
+            if make_main and has_main:
+                existing.update(is_main=False)
+            extra = {"is_main": make_main}
+            if "sort_order" not in serializer.validated_data:
+                current_max = existing.aggregate(m=Max("sort_order"))["m"]
+                extra["sort_order"] = (
+                    current_max if current_max is not None else -1
+                ) + 1
             instance = serializer.save(property=prop, **extra)
         logger.info(
             "crm_property_photo_created property_id=%s photo_id=%s user_id=%s",
@@ -566,6 +795,7 @@ class CrmPropertyPhotoViewSet(
             instance.pk,
             getattr(self.request.user, "pk", None),
         )
+        return instance
 
     def perform_destroy(self, instance):
         logger.info(
@@ -574,7 +804,24 @@ class CrmPropertyPhotoViewSet(
             instance.pk,
             getattr(self.request.user, "pk", None),
         )
-        instance.delete()
+        property_id = instance.property_id
+        with transaction.atomic():
+            # Same lock as the upload path, so "was it the main one?" and the
+            # promotion below cannot interleave with a concurrent upload.
+            Property.objects.select_for_update().filter(pk=property_id).first()
+            was_main = PropertyPhoto.objects.filter(pk=instance.pk, is_main=True).exists()
+            instance.delete()
+            if was_main:
+                # Never leave a property without a main photo while it has any:
+                # promote the next one in display order. `update()` on purpose:
+                # `save()` would re-run compression/derivative logic.
+                nxt = (
+                    PropertyPhoto.objects.filter(property_id=property_id)
+                    .order_by("sort_order", "id")
+                    .first()
+                )
+                if nxt is not None:
+                    PropertyPhoto.objects.filter(pk=nxt.pk).update(is_main=True)
 
     def reorder(self, request, property_pk=None):
         require_crm_capability(request, "edit_property")

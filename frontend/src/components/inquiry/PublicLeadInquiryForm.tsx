@@ -1,13 +1,57 @@
 "use client";
 
 import { useCallback, useEffect, useState } from "react";
+import { RotateCw, ShieldCheck } from "lucide-react";
 import { Input } from "@/components/ui/input";
 import { Button } from "@/components/ui/button";
+import { Icon } from "@/components/ui/icon";
+import {
+  ConsentCheckbox,
+  CONSENT_REQUIRED_ERROR,
+} from "@/components/legal/ConsentCheckbox";
+import { GOALS, reachGoal, WEBVISOR_PRIVATE_FIELD } from "@/lib/analytics";
 
 const PHONE_MIN_DIGITS = 10;
+const MESSAGE_MAX_LENGTH = 300;
 
 function countPhoneDigits(value: string): number {
   return (value.match(/\d/g) ?? []).length;
+}
+
+/** Пустое значение телефона — всегда начинается с префикса «+7 ». */
+const PHONE_EMPTY = "+7 ";
+
+/**
+ * Маска телефона «+7 (XXX) XXX-XX-XX». Берёт только цифры, отбрасывает ведущую
+ * 7/8 (код страны), ограничивает до 10 цифр номера и прогрессивно форматирует —
+ * частичный ввод показывается корректно (напр. «+7 (958) 2»). Префикс «+7»
+ * несъедобен: пустой/короткий ввод сворачивается обратно к «+7 ».
+ */
+function formatPhoneMask(raw: string): string {
+  let digits = (raw.match(/\d/g) ?? []).join("");
+  // Убираем код страны (7 или 8), дальше работаем с 10 цифрами номера.
+  if (digits.startsWith("7") || digits.startsWith("8")) {
+    digits = digits.slice(1);
+  }
+  digits = digits.slice(0, 10);
+  if (digits.length === 0) return PHONE_EMPTY;
+
+  const a = digits.slice(0, 3);
+  const b = digits.slice(3, 6);
+  const c = digits.slice(6, 8);
+  const d = digits.slice(8, 10);
+
+  let out = `+7 (${a}`;
+  if (digits.length >= 3) out += ")";
+  if (b) out += ` ${b}`;
+  if (c) out += `-${c}`;
+  if (d) out += `-${d}`;
+  return out;
+}
+
+/** Имя: только буквы (кириллица/латиница) и пробелы; остальное вырезается. */
+function stripName(value: string): string {
+  return value.replace(/[^a-zA-Zа-яА-ЯёЁ\s]/g, "");
 }
 
 function firstError(
@@ -24,15 +68,25 @@ function firstError(
 export interface PublicLeadInquiryFormProps {
   /** Если задано, лид привязывается к опубликованному объекту. */
   propertyId?: number;
+  /**
+   * Публичный CRM ID риэлтора (RID######). Если задан и объект не указан, лид
+   * привязывается к этому риэлтору (заявка со страницы профиля риэлтора).
+   */
+  realtorCrmId?: string;
 }
 
-export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps) {
+export function PublicLeadInquiryForm({
+  propertyId,
+  realtorCrmId,
+}: PublicLeadInquiryFormProps) {
   const [clientName, setClientName] = useState("");
-  const [clientPhone, setClientPhone] = useState("");
+  const [clientPhone, setClientPhone] = useState(PHONE_EMPTY);
   const [clientMessage, setClientMessage] = useState("");
   const [captchaId, setCaptchaId] = useState<string | null>(null);
   const [captchaQuestion, setCaptchaQuestion] = useState<string | null>(null);
   const [captchaAnswer, setCaptchaAnswer] = useState("");
+  // 152-ФЗ consent. MUST start false — an opt-out default is not valid consent.
+  const [consent, setConsent] = useState(false);
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [loading, setLoading] = useState(false);
   const [captchaLoading, setCaptchaLoading] = useState(true);
@@ -50,7 +104,7 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
       return next;
     });
     try {
-      const res = await fetch("/api/leads/captcha/", { method: "GET" });
+      const res = await fetch("/api/leads/captcha", { method: "GET" });
       if (!res.ok) {
         setCaptchaId(null);
         setCaptchaQuestion(null);
@@ -101,11 +155,21 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
     } else if (countPhoneDigits(clientPhone) < PHONE_MIN_DIGITS) {
       e.client_phone = "Укажите корректный номер телефона.";
     }
+    if (!clientMessage.trim()) {
+      e.client_message = "Введите ваш вопрос или комментарий.";
+    } else if (clientMessage.trim().length > MESSAGE_MAX_LENGTH) {
+      e.client_message = "Сообщение слишком длинное. Максимум 300 символов.";
+    }
     if (!captchaId) {
       e.captcha = "Подождите загрузки проверки или обновите задачу.";
     }
     if (!String(captchaAnswer).trim()) {
       e.captcha_answer = "Введите ответ на пример.";
+    }
+    // Belt-and-braces alongside the disabled submit button: the button covers
+    // the pointer/Enter path, this covers any programmatic submit.
+    if (!consent) {
+      e.consent = CONSENT_REQUIRED_ERROR;
     }
     return e;
   };
@@ -126,11 +190,16 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
         client_message: clientMessage.trim(),
         captcha_id: captchaId,
         captcha_answer: String(captchaAnswer).trim(),
+        // 152-ФЗ: the backend rejects the lead without it and stores the record.
+        personal_data_consent: consent,
       };
       if (propertyId != null) {
         body.property = propertyId;
+      } else if (realtorCrmId) {
+        // Заявка со страницы риэлтора (без объекта) — привязываем к риэлтору.
+        body.assigned_realtor_crm_id = realtorCrmId;
       }
-      const res = await fetch("/api/leads/", {
+      const res = await fetch("/api/leads", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify(body),
@@ -143,6 +212,14 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
       }
       if (res.ok) {
         setSuccess(true);
+        // Goal only after the API confirmed the lead (docs/claude/analytics.md).
+        reachGoal(
+          propertyId != null
+            ? GOALS.leadPropertySubmit
+            : realtorCrmId
+              ? GOALS.leadRealtorSubmit
+              : GOALS.leadHomeSubmit,
+        );
         return;
       }
       const data = (await res.json().catch(() => ({}))) as Record<
@@ -152,13 +229,17 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
       const next: Record<string, string> = {};
       const cn = firstError(data, "client_name");
       const cp = firstError(data, "client_phone");
+      const cm = firstError(data, "client_message");
       const pm = firstError(data, "property");
+      const rm = firstError(data, "assigned_realtor_crm_id");
       const ca = firstError(data, "captcha_answer");
       const cid = firstError(data, "captcha_id");
       const cap = firstError(data, "captcha");
       if (cn) next.client_name = cn;
       if (cp) next.client_phone = cp;
+      if (cm) next.client_message = cm;
       if (pm) next.general = pm;
+      if (rm) next.general = rm;
       if (ca) next.captcha_answer = ca;
       if (cid) next.captcha_id = cid;
       if (cap) next.captcha = cap;
@@ -166,7 +247,14 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
         next.general = "Не удалось отправить заявку. Попробуйте позже.";
       }
       setErrors(next);
-      if (ca || cap || cid) {
+      // Reload a fresh example ONLY when the captcha itself is gone (expired or
+      // invalid id) — not on a plain wrong answer. Reloading on a wrong answer
+      // would clear captchaAnswer and wipe the just-set "Неверный ответ" error
+      // (loadCaptcha resets both), so the user would see the question silently
+      // change with no explanation. On a wrong answer we keep the same question
+      // and the entered value, and leave the inline error visible so the user
+      // can correct it (or press «Другой пример» themselves).
+      if (cap || cid) {
         void loadCaptcha();
       }
     } catch (err) {
@@ -186,65 +274,88 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
   }
 
   return (
-    <form onSubmit={handleSubmit} noValidate className="mt-4 space-y-4">
-      <div>
-        <label className="mb-1 block text-sm font-medium text-gray-700">
-          Ваше имя <span className="text-red-600">*</span>
+    /* ym-hide-content: Webvisor never shows this form's contents. */
+    <form onSubmit={handleSubmit} noValidate className="ym-hide-content mt-6 flex flex-col gap-[18px]">
+      <div className="ctr-field">
+        <label className="ctr-label" htmlFor="lead-name">
+          Ваше имя<span className="ctr-label__req">*</span>
         </label>
         <Input
+          id="lead-name"
+          className={`ctr-control ${WEBVISOR_PRIVATE_FIELD}`}
           type="text"
           placeholder="Иван Иванов"
           value={clientName}
-          onChange={(e) => setClientName(e.target.value)}
+          onChange={(e) => setClientName(stripName(e.target.value))}
           disabled={loading}
           autoComplete="name"
+          aria-invalid={errors.client_name ? true : undefined}
         />
         {errors.client_name && (
-          <p className="mt-1 text-xs text-red-600">{errors.client_name}</p>
+          <p className="text-xs text-danger">{errors.client_name}</p>
         )}
       </div>
 
-      <div>
-        <label className="mb-1 block text-sm font-medium text-gray-700">
-          Телефон <span className="text-red-600">*</span>
+      <div className="ctr-field">
+        <label className="ctr-label" htmlFor="lead-phone">
+          Телефон<span className="ctr-label__req">*</span>
         </label>
         <Input
+          id="lead-phone"
+          className={`ctr-control ${WEBVISOR_PRIVATE_FIELD}`}
           type="tel"
           placeholder="+7 (___) ___-__-__"
           value={clientPhone}
-          onChange={(e) => setClientPhone(e.target.value)}
+          onChange={(e) => setClientPhone(formatPhoneMask(e.target.value))}
           disabled={loading}
           autoComplete="tel"
+          aria-invalid={errors.client_phone ? true : undefined}
         />
         {errors.client_phone && (
-          <p className="mt-1 text-xs text-red-600">{errors.client_phone}</p>
+          <p className="text-xs text-danger">{errors.client_phone}</p>
         )}
       </div>
 
-      <div>
-        <label className="mb-1 block text-sm font-medium text-gray-700">
-          Сообщение
+      <div className="ctr-field">
+        <label className="ctr-label" htmlFor="lead-message">
+          Сообщение<span className="ctr-label__req">*</span>
         </label>
-        <textarea
-          placeholder="Ваш вопрос или комментарий"
-          value={clientMessage}
-          onChange={(e) => setClientMessage(e.target.value)}
-          disabled={loading}
-          rows={3}
-          className="w-full resize-none rounded-md border border-gray-300 bg-white px-3 py-2 text-sm text-gray-900 placeholder:text-gray-400 focus:border-transparent focus:outline-none focus:ring-2 focus:ring-blue-500 disabled:cursor-not-allowed disabled:bg-gray-50 disabled:opacity-50"
-        />
+        {/* relative: the counter is parked in the textarea's bottom gutter. */}
+        <div className="relative">
+          <textarea
+            id="lead-message"
+            placeholder="Ваш вопрос или комментарий"
+            value={clientMessage}
+            onChange={(e) => setClientMessage(e.target.value)}
+            disabled={loading}
+            rows={4}
+            maxLength={MESSAGE_MAX_LENGTH}
+            aria-invalid={errors.client_message ? true : undefined}
+            className={`ctr-control ctr-control--area block ${WEBVISOR_PRIVATE_FIELD}`}
+          />
+          <div className="ctr-counter">
+            {clientMessage.length}/{MESSAGE_MAX_LENGTH}
+          </div>
+        </div>
+        {errors.client_message && (
+          <p className="text-xs text-danger">{errors.client_message}</p>
+        )}
       </div>
 
-      <div>
-        <label className="mb-1 block text-sm font-medium text-gray-700">
-          Проверка <span className="text-red-600">*</span>
-        </label>
+      <div className="ctr-well">
+        <div className="flex items-center gap-2">
+          <Icon icon={ShieldCheck} className="size-[15px] text-brand" />
+          <span className="ctr-label">
+            Проверка<span className="ctr-label__req">*</span>
+          </span>
+        </div>
         {captchaLoading ? (
-          <p className="text-sm text-gray-500">Загрузка примера…</p>
+          <p className="text-[15px] text-fg-muted">Загрузка примера…</p>
         ) : captchaQuestion ? (
           <>
-            <p className="mb-2 text-sm text-gray-800">{captchaQuestion}</p>
+            <p className="text-[15px] text-fg">{captchaQuestion}</p>
             <Input
+              className="ctr-control"
               type="text"
               inputMode="numeric"
               placeholder="Ответ (число)"
@@ -252,41 +363,65 @@ export function PublicLeadInquiryForm({ propertyId }: PublicLeadInquiryFormProps
               onChange={(e) => setCaptchaAnswer(e.target.value)}
               disabled={loading}
               autoComplete="off"
+              aria-invalid={
+                errors.captcha_answer || errors.captcha || errors.captcha_id
+                  ? true
+                  : undefined
+              }
             />
           </>
         ) : (
-          <p className="text-sm text-red-600">
+          <p className="text-[15px] text-danger">
             Проверка недоступна. Нажмите «Другой пример».
           </p>
         )}
-        <div className="mt-2">
-          <button
-            type="button"
-            className="text-xs text-blue-600 underline hover:text-blue-800 disabled:opacity-50"
-            onClick={() => void loadCaptcha()}
-            disabled={loading || captchaLoading}
-          >
-            Другой пример
-          </button>
-        </div>
+        <button
+          type="button"
+          className="ctr-textbtn"
+          onClick={() => void loadCaptcha()}
+          disabled={loading || captchaLoading}
+        >
+          <Icon icon={RotateCw} className="size-[13px]" />
+          Другой пример
+        </button>
         {(errors.captcha || errors.captcha_answer || errors.captcha_id) && (
-          <p className="mt-1 text-xs text-red-600">
-            {errors.captcha_answer ||
-              errors.captcha ||
-              errors.captcha_id}
+          <p className="text-xs text-danger">
+            {errors.captcha_answer || errors.captcha || errors.captcha_id}
           </p>
         )}
       </div>
 
-      {errors.general && (
-        <p className="text-sm text-red-600">{errors.general}</p>
-      )}
+      {errors.general && <p className="text-sm text-danger">{errors.general}</p>}
 
-      <div className="flex justify-end">
-        <Button type="submit" disabled={loading || captchaLoading}>
-          {loading ? "Отправка..." : "Отправить"}
-        </Button>
-      </div>
+      <ConsentCheckbox
+        checked={consent}
+        onCheckedChange={(next) => {
+          setConsent(next);
+          // Clear the consent error as soon as it stops being true, so the
+          // message does not linger next to a now-ticked box.
+          if (next) {
+            setErrors((e) => {
+              const rest = { ...e };
+              delete rest.consent;
+              return rest;
+            });
+          }
+        }}
+        disabled={loading}
+        error={errors.consent}
+      />
+
+      {/* Submit stays disabled until consent is given (152-ФЗ). Geometry comes
+          from size="lg" (the design's 48px control height) - never className,
+          see the conflict-resolution note in button-classes.ts. */}
+      <Button
+        type="submit"
+        size="lg"
+        fullWidth
+        disabled={loading || captchaLoading || !consent}
+      >
+        {loading ? "Отправка..." : "Отправить"}
+      </Button>
     </form>
   );
 }

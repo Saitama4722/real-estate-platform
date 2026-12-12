@@ -8,13 +8,19 @@ import { fetchWithCrmAuthRetry, getCrmAccessToken } from "@/lib/crmAuth";
 import { isCabinetAdminRole } from "@/lib/employeeUser";
 import { useEmployeeUser } from "@/components/account/EmployeeAuthContext";
 
+import { usePageLoading } from "@/components/layout/pageLoadingSignal";
+
 type ActivityRow = {
   id: number;
-  user: number;
+  /** NULL для неудачного входа по несуществующему адресу — такую попытку
+   *  некому приписать; введённый адрес приходит в user_email. */
+  user: number | null;
   user_email: string;
   user_display_name: string;
   action_type: string;
   action_label: string;
+  /** Пояснение к действию, например «3 заявки: #4, #7, #9» (массовое удаление). */
+  details?: string;
   created_at: string;
   ip_address: string | null;
   user_agent: string;
@@ -49,6 +55,11 @@ export function AccountActivityLogsPanel() {
   const [error, setError] = useState("");
   const [actionFilter, setActionFilter] = useState<string>("");
   const [userFilter, setUserFilter] = useState<string>("");
+
+  /* Holds the global navigation indicator until the content the user
+     navigated for is really on screen. A skeleton is not a loaded page.
+     See components/layout/pageLoadingSignal.ts.  */
+  usePageLoading(loading);
 
   const load = useCallback(async () => {
     if (!allowed) return;
@@ -168,10 +179,25 @@ export function AccountActivityLogsPanel() {
               rows.map((r) => (
                 <tr key={r.id} className="hover:bg-slate-50/80">
                   <td className="px-4 py-3">
-                    <div className="font-medium text-slate-900">{r.user_display_name}</div>
+                    {/* user === null and no typed email = a deleted account; the
+                        audit row survives (FK is SET_NULL) and says so. */}
+                    <div
+                      className={
+                        r.user === null && !r.user_email
+                          ? "font-medium italic text-slate-500"
+                          : "font-medium text-slate-900"
+                      }
+                    >
+                      {r.user_display_name}
+                    </div>
                     <div className="text-xs text-slate-500">{r.user_email}</div>
                   </td>
-                  <td className="px-4 py-3 text-slate-800">{r.action_label}</td>
+                  <td className="px-4 py-3 text-slate-800">
+                    {r.action_label}
+                    {r.details ? (
+                      <span className="block text-xs text-slate-500">{r.details}</span>
+                    ) : null}
+                  </td>
                   <td className="whitespace-nowrap px-4 py-3 text-slate-700">{formatWhen(r.created_at)}</td>
                   <td className="px-4 py-3 font-mono text-xs text-slate-600">{r.ip_address ?? "—"}</td>
                 </tr>

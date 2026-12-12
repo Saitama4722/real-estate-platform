@@ -124,7 +124,14 @@ class LeadAdmin(admin.ModelAdmin):
     list_filter = ("status", "priority", "source")
     search_fields = ("client_name", "client_phone", "id")
     raw_id_fields = ("property", "assigned_realtor", "agency")
-    readonly_fields = ("created_at", "updated_at")
+    # The consent record is evidence: shown, never editable.
+    readonly_fields = (
+        "created_at",
+        "updated_at",
+        "personal_data_consent_at",
+        "personal_data_consent_version",
+        "personal_data_consent_ip",
+    )
     fieldsets = (
         (
             "Клиент",
@@ -138,14 +145,28 @@ class LeadAdmin(admin.ModelAdmin):
             "Привязки",
             {"fields": ("property", "agency", "assigned_realtor")},
         ),
+        (
+            "Согласие на обработку персональных данных (152-ФЗ)",
+            {
+                "fields": (
+                    "personal_data_consent_at",
+                    "personal_data_consent_version",
+                    "personal_data_consent_ip",
+                )
+            },
+        ),
         ("Даты", {"fields": ("created_at", "updated_at")}),
     )
 
     def save_model(self, request, obj, form, change):
         previous_status = None
+        previous_owner_id = None
         if change and obj.pk:
-            previous_status = (
-                Lead.objects.filter(pk=obj.pk).values_list("status", flat=True).first()
+            previous_status, previous_owner_id = (
+                Lead.objects.filter(pk=obj.pk)
+                .values_list("status", "assigned_realtor_id")
+                .first()
+                or (None, None)
             )
         super().save_model(request, obj, form, change)
         user = (
@@ -153,6 +174,34 @@ class LeadAdmin(admin.ModelAdmin):
             if getattr(request, "user", None) and request.user.is_authenticated
             else None
         )
+        # Reassignment by staff: the new realtor gets «заявка назначена вам»,
+        # everyone else's bell entries for it go; cleared → back to the queue.
+        if change and previous_owner_id != obj.assigned_realtor_id:
+            from common import crm_notify
+            from leads.choices import LeadActionType
+            from leads.models import LeadActionLog
+
+            new_owner = obj.assigned_realtor
+            LeadActionLog.objects.create(
+                lead=obj,
+                user=user,
+                action_type=LeadActionType.ASSIGNED,
+                description=(
+                    f"Ответственный назначен: {new_owner}" if new_owner
+                    else "Ответственный снят, заявка в общих"
+                ),
+            )
+            crm_notify.on_lead_owner_changed(
+                obj, previous_owner_id, new_owner, by_self=False
+            )
+        elif not change:
+            from django.db import transaction
+
+            from common import crm_notify
+
+            transaction.on_commit(
+                lambda: crm_notify.run_safely(crm_notify.notify_new_lead, obj)
+            )
         if not change:
             LeadStatusHistory.record(
                 lead=obj,

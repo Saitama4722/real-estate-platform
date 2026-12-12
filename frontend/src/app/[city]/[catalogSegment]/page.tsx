@@ -14,6 +14,8 @@ import {
 
   landingBreadcrumbCurrentLabel,
 
+  landingImpliedSearchRecord,
+
 } from "@/lib/catalogSeoLanding";
 
 
@@ -55,6 +57,8 @@ export async function generateMetadata({
     catalogSegment,
 
     resolved: model.resolved,
+    // On an API outage keep the template description and never noindex.
+    items: model.fetchFailed ? undefined : model.filtered,
 
   });
 
@@ -110,7 +114,7 @@ export default async function CatalogLandingPage({ params }: CatalogLandingPageP
 
       seoLinks={seoLinks}
 
-      catalogSearchParams={{}}
+      catalogSearchParams={landingImpliedSearchRecord(city, resolved)}
 
       initialMapView={false}
 

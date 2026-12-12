@@ -24,8 +24,16 @@ def record_employee_activity(
     request: HttpRequest | None,
     user: User,
     action_type: EmployeeActivityLog.ActionType | str,
+    target_user: User | None = None,
+    details: str = "",
 ) -> None:
-    """Создать запись в журнале; только для ролей CRM."""
+    """
+    Создать запись в журнале; только для ролей CRM.
+
+    `user` — кто выполнил действие, `target_user` — над кем (для сброса пароля).
+    ⚠ Никогда не передавайте сюда пароль или его часть: в журнал попадают только
+    идентификаторы, IP и User-Agent.
+    """
     if not user or not user.is_authenticated:
         return
     allowed = {
@@ -43,7 +51,36 @@ def record_employee_activity(
     ua = user_agent_from_request(request)
     EmployeeActivityLog.objects.create(
         user=user,
+        target_user=target_user,
         action_type=action_value,
         ip_address=ip,
         user_agent=ua,
+        details=(details or "")[:500],
+    )
+
+
+def record_login_failure(
+    request: HttpRequest | None,
+    user: User | None,
+    attempted_email: str,
+    reason: EmployeeActivityLog.FailureReason | str,
+) -> None:
+    """
+    Записать неудачную попытку входа.
+
+    Отдельная функция, а не флаг у record_employee_activity: там стоит проверка
+    `user.is_authenticated`, а здесь пользователя может не быть вовсе — попытка
+    входа по несуществующему адресу тоже должна попадать в журнал.
+
+    ⚠ НИКОГДА не передавайте сюда пароль или его часть. Сохраняются только
+    аккаунт (или введённый адрес), причина, IP и User-Agent.
+    """
+    value = reason.value if isinstance(reason, EmployeeActivityLog.FailureReason) else str(reason)
+    EmployeeActivityLog.objects.create(
+        user=user,
+        action_type=EmployeeActivityLog.ActionType.LOGIN_FAILED,
+        attempted_email=(attempted_email or "")[:254],
+        reason=value,
+        ip_address=client_ip_from_request(request),
+        user_agent=user_agent_from_request(request),
     )

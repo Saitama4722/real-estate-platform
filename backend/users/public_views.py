@@ -9,14 +9,27 @@ from rest_framework.views import APIView
 from properties.choices import PropertyStatus
 from properties.models import Property
 
+from common.media_urls import media_url
+
 from .models import RealtorProfile, User
-from .serializers import PublicRealtorSerializer, _absolute_media_url
+from .serializers import PublicRealtorSerializer
 
 
 class PublicRealtorDetailView(APIView):
     """
     GET /api/realtors/<crm_id>/
-    Только активные пользователи с ролью «Риэлтор»; без email и CRM-метаданных.
+    Только активные ОПУБЛИКОВАННЫЕ риэлторы; без email и CRM-метаданных.
+
+    ⚠ `is_public` — «Показывать на сайте» — ЗДЕСЬ И ЕСТЬ то место, где флаг
+    работает. Он редактируется в трёх интерфейсах (CRM-панель, /api/auth/me/,
+    админка), но раньше не проверялся ни одним публичным эндпоинтом: страница
+    отдавалась для любого активного риэлтора, то есть галочка вводила в
+    заблуждение. Профиль без `is_public=True` (в том числе полное отсутствие
+    профиля) теперь 404 — новый риэлтор остаётся черновиком, пока
+    суперадмин не отредактирует биографию и не опубликует его.
+
+    Ссылки на страницу гасятся тем же признаком (`realtor_profile_is_public`),
+    поэтому мёртвых ссылок на 404 не возникает.
     """
 
     permission_classes = [AllowAny]
@@ -28,6 +41,7 @@ class PublicRealtorDetailView(APIView):
             User.objects.filter(
                 role=User.Role.REALTOR,
                 is_active=True,
+                realtor_profile__is_public=True,
             ),
             crm_id__iexact=raw,
         )
@@ -45,9 +59,9 @@ class PublicRealtorDetailView(APIView):
 
         avatar = None
         if profile and profile.photo:
-            avatar = _absolute_media_url(request, profile.photo)
+            avatar = media_url(profile.photo)
         if not avatar:
-            avatar = _absolute_media_url(request, user.avatar)
+            avatar = media_url(user.avatar)
 
         short_bio = ""
         if profile and (profile.short_bio or "").strip():

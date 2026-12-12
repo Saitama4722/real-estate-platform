@@ -1,12 +1,13 @@
 import type { Metadata } from "next";
 import type { CatalogPropertyItem } from "@/components/catalog/types";
 import { resolveSeoLandingPageBody } from "@/data/seoPages";
-import { siteOrigin } from "@/lib/articleSeo";
 import {
   buildSeoLandingDocumentTitle,
   buildSeoLandingH1,
   buildSeoLandingMetaDescription,
 } from "@/lib/seoLandingTemplates";
+import { buildLandingDescription } from "@/lib/seo/catalogSeo";
+import { buildPageMetadata } from "@/lib/seo/site";
 
 export const CITY_SLUGS = ["krasnodar", "gelendzhik"] as const;
 export type CitySlug = (typeof CITY_SLUGS)[number];
@@ -169,21 +170,29 @@ export function buildLandingH1(city: CitySlug, resolved: LandingResolved): strin
   return buildSeoLandingH1(CITY_PREP[city], resolved);
 }
 
+/**
+ * Landing metadata. With `items` (the listings the page shows) the
+ * description carries the real count and the lowest price, and an EMPTY
+ * landing is noindex,follow (docs/claude/seo.md). Without `items` the
+ * template description is kept (legacy callers).
+ */
 export function buildLandingMetadata(input: {
   city: CitySlug;
   catalogSegment: string;
   resolved: LandingResolved;
+  items?: CatalogPropertyItem[];
 }): Metadata {
-  const { city, catalogSegment, resolved } = input;
+  const { city, catalogSegment, resolved, items } = input;
   const where = CITY_PREP[city];
-  const path = `/${city}/${catalogSegment}`;
-  const canonical = `${siteOrigin()}${encodeURI(path)}`;
-
-  return {
+  const path = encodeURI(`/${city}/${catalogSegment}`);
+  return buildPageMetadata({
     title: buildSeoLandingDocumentTitle(where, resolved),
-    description: buildSeoLandingMetaDescription(where, resolved),
-    alternates: { canonical },
-  };
+    description: items
+      ? buildLandingDescription(buildSeoLandingH1(where, resolved), items)
+      : buildSeoLandingMetaDescription(where, resolved),
+    path,
+    noindex: items !== undefined && items.length === 0,
+  });
 }
 
 export function buildLandingSubtitle(city: CitySlug, resolved: LandingResolved): string {
@@ -355,6 +364,45 @@ export function buildLandingInternalLinks(
   for (const { label, href } of staples) add(label, href);
 
   return out;
+}
+
+/**
+ * The catalog-filter record a landing route RESOLVES TO. Passed to
+ * CatalogPageTemplate so the filter panel pre-fills, the chips reflect the
+ * route's real filters, and any interaction continues on /catalog with that
+ * state carried over. ЖК landings map to city-only: the panel has no
+ * residential-complex filter, and claiming less is honest — the H1/subtitle
+ * still name the complex.
+ */
+export function landingImpliedSearchRecord(
+  city: CitySlug,
+  resolved: LandingResolved,
+): Record<string, string> {
+  switch (resolved.kind) {
+    case "property_type":
+      return { city_slug: city, property_type: resolved.propertyType };
+    case "rooms":
+      return {
+        city_slug: city,
+        property_type: "apartment",
+        rooms: String(resolved.rooms),
+      };
+    case "district":
+      return {
+        city_slug: city,
+        property_type: "apartment",
+        district_slug: resolved.districtSlug,
+      };
+    case "neighborhood":
+      return {
+        city_slug: city,
+        property_type: "apartment",
+        neighborhood_slug: resolved.neighborhoodSlug,
+      };
+    case "zhk":
+    default:
+      return { city_slug: city };
+  }
 }
 
 export function landingBreadcrumbCurrentLabel(resolved: LandingResolved): string {

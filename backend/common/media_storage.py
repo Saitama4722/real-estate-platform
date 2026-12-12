@@ -22,6 +22,7 @@ Required env vars per backend:
 from __future__ import annotations
 
 import os
+import sys
 from pathlib import Path
 
 from django.core.exceptions import ImproperlyConfigured
@@ -31,6 +32,10 @@ BACKEND_S3 = "s3"
 BACKEND_R2 = "r2"
 
 KNOWN_BACKENDS = frozenset({BACKEND_LOCAL, BACKEND_S3, BACKEND_R2})
+
+#: Cloud backends. Writing to one of these from a dev machine writes to the REAL
+#: bucket — there is one bucket and one set of credentials.
+CLOUD_BACKENDS = frozenset({BACKEND_S3, BACKEND_R2})
 
 
 def default_storages_entry(
@@ -78,9 +83,22 @@ def default_storages_entry(
             "secret_key": secret_key,
             # Files are public — no signed URLs needed for avatars.
             "querystring_auth": False,
-            # Prevent django-storages from overwriting files with the same name
-            # (keeps the original filename so URLs stay stable).
-            "file_overwrite": True,
+            # NEVER overwrite an existing object. With `True`, S3Boto3Storage's
+            # `get_available_name()` returns the requested key unchanged, so a
+            # second upload to an existing key REPLACES the stored object; that
+            # was hosting blocker #1 (resolved 2026-10-12, see CLAUDE.md).
+            #
+            # This is the SECOND safety net. The first is that every upload_to
+            # is `common.upload_paths.UniqueUploadTo`, so keys are
+            # `<folder>/<yyyy>/<mm>/<uuid4>.<ext>` and never collide. With
+            # `False`, a collision that slips through anyway gets a suffix
+            # instead of destroying the other file, the same as
+            # FileSystemStorage does locally.
+            #
+            # ⚠ `migrate_media_to_r2` builds its OWN storage with `True` on
+            # purpose: it copies files to the exact keys the DB already holds,
+            # and a suffixed key there would 404.
+            "file_overwrite": False,
         }
 
         endpoint = os.environ.get("AWS_S3_ENDPOINT_URL", "").strip()
@@ -112,3 +130,90 @@ def default_storages_entry(
 
     # Unreachable given KNOWN_BACKENDS check above, but keeps type checkers happy.
     raise ImproperlyConfigured(f"Unhandled backend: {key!r}")
+
+
+# ---------------------------------------------------------------------------
+#  Startup visibility — same principle as the database guard in config/db_env.py
+# ---------------------------------------------------------------------------
+def build_media_startup_report(
+    *,
+    backend_key: str,
+    media_root: str | Path,
+    media_url: str,
+    bucket: str = "",
+    custom_domain: str = "",
+    debug: bool = False,
+) -> tuple[str, str]:
+    """
+    Return ``(info_line, warning_block)``; ``warning_block`` is "" when fine.
+
+    The warning fires on **cloud backend + DEBUG=True**, which is almost always a
+    mistake: it means a development machine is writing into the production
+    bucket. That is not hypothetical — it happened during an earlier task, and
+    because deleting a database row does NOT delete the stored object, the junk
+    stayed until it was removed by hand.
+    """
+    key = (backend_key or BACKEND_LOCAL).strip().lower()
+
+    if key in CLOUD_BACKENDS:
+        target = bucket or "(bucket unset)"
+        info = (
+            f"[Centreal] MEDIA  backend={key}  bucket={target}"
+            f"  domain={custom_domain or '(unset)'}"
+        )
+    else:
+        info = f"[Centreal] MEDIA  backend={key}  root={media_root}  url={media_url}"
+
+    if key not in CLOUD_BACKENDS or not debug:
+        return info, ""
+
+    lines = [
+        "",
+        "!" * 78,
+        f"!!  CLOUD MEDIA STORAGE IS ACTIVE WHILE DEBUG=True  (backend={key})",
+        "!" * 78,
+        f"!!  bucket : {bucket or '(unset)'}",
+        "!!",
+        "!!  Every upload from this machine — INCLUDING throwaway test uploads —",
+        "!!  is written to that bucket, which is the production one. There is a",
+        "!!  single bucket and a single set of credentials.",
+        "!!",
+        "!!  Deleting the database row afterwards does NOT delete the object:",
+        "!!  nothing in this project removes stored files on delete. Junk stays.",
+        "!!",
+        "!!  FIX: set MEDIA_STORAGE_BACKEND=local in backend/.env.",
+        "!!  r2 is for production hosting only.",
+        "!" * 78,
+        "",
+    ]
+    return info, "\n".join(lines)
+
+
+def emit_media_startup_report(
+    *,
+    backend_key: str,
+    media_root: str | Path,
+    media_url: str,
+    bucket: str = "",
+    custom_domain: str = "",
+    debug: bool = False,
+) -> None:
+    """
+    Print the active media backend, loudly if it is cloud storage in DEBUG.
+
+    Written to **stderr**, like the database line, so it stays visible in the
+    "Centreal Backend" launcher window without corrupting the stdout of
+    machine-readable management commands. Reads configuration only — it never
+    contacts the bucket, so it cannot fail or add startup latency.
+    """
+    info, warning = build_media_startup_report(
+        backend_key=backend_key,
+        media_root=media_root,
+        media_url=media_url,
+        bucket=bucket,
+        custom_domain=custom_domain,
+        debug=debug,
+    )
+    print(info, file=sys.stderr, flush=True)
+    if warning:
+        print(warning, file=sys.stderr, flush=True)

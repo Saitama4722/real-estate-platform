@@ -9,6 +9,7 @@ from leads.models import Lead
 from properties.choices import PropertyStatus, PropertyType
 from properties.models import Property
 from users.models import EmployeeActivityLog, RealtorProfile
+from users.serializers import SHORT_BIO_MAX
 from users.permissions import (
     crm_property_queryset_for_user,
     crm_user_has_capability,
@@ -154,6 +155,34 @@ class CurrentUserProfilePatchTests(TestCase):
             format="json",
         )
         self.assertEqual(res.status_code, 405)
+
+    def test_patch_me_updates_short_bio_creating_profile(self):
+        """Риэлтор может задать short_bio через /api/auth/me/ (профиль создаётся)."""
+        self.assertFalse(
+            RealtorProfile.objects.filter(user=self.realtor).exists()
+        )
+        self.client.force_authenticate(user=self.realtor)
+        res = self.client.patch(
+            "/api/auth/me/",
+            {"short_bio": "Помогаю с недвижимостью в Краснодаре."},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(
+            res.data["short_bio"], "Помогаю с недвижимостью в Краснодаре."
+        )
+        profile = RealtorProfile.objects.get(user=self.realtor)
+        self.assertEqual(profile.short_bio, "Помогаю с недвижимостью в Краснодаре.")
+
+    def test_patch_me_short_bio_over_max_returns_400(self):
+        self.client.force_authenticate(user=self.realtor)
+        res = self.client.patch(
+            "/api/auth/me/",
+            {"short_bio": "я" * (SHORT_BIO_MAX + 1)},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 400)
+        self.assertIn("short_bio", res.data)
 
 
 class CrmRealtorManagementTests(TestCase):
@@ -325,6 +354,78 @@ class CrmRealtorManagementTests(TestCase):
         res = self.client.delete(f"/api/crm/realtors/{vid}/")
         self.assertEqual(res.status_code, 204)
         self.assertFalse(User.objects.filter(pk=vid).exists())
+
+
+class RealtorProfileBioEditingTests(TestCase):
+    """Редактирование публичных полей RealtorProfile (short_bio, is_public …)."""
+
+    def setUp(self):
+        self.client = APIClient()
+        self.admin = User.objects.create_user(
+            email="adm-bio@test.local",
+            password="pw",
+            first_name="A",
+            last_name="Admin",
+            role=User.Role.ADMIN,
+        )
+        self.realtor = User.objects.create_user(
+            email="rel-bio@test.local",
+            password="pw",
+            first_name="R",
+            last_name="Realtor",
+            role=User.Role.REALTOR,
+        )
+        self.other_realtor = User.objects.create_user(
+            email="rel2-bio@test.local",
+            password="pw",
+            first_name="O",
+            last_name="Ther",
+            role=User.Role.REALTOR,
+        )
+
+    def test_admin_can_patch_another_realtor_bio_and_is_public(self):
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.patch(
+            f"/api/crm/realtors/{self.realtor.pk}/",
+            {"short_bio": "Продающий текст риэлтора.", "is_public": True},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(res.data["short_bio"], "Продающий текст риэлтора.")
+        self.assertTrue(res.data["is_public"])
+        profile = RealtorProfile.objects.get(user=self.realtor)
+        self.assertEqual(profile.short_bio, "Продающий текст риэлтора.")
+        self.assertTrue(profile.is_public)
+
+    def test_realtor_cannot_edit_another_realtor_bio_via_crm(self):
+        self.client.force_authenticate(user=self.realtor)
+        res = self.client.patch(
+            f"/api/crm/realtors/{self.other_realtor.pk}/",
+            {"short_bio": "Взлом чужого профиля."},
+            format="json",
+        )
+        # CRM realtor management is admin-only → 403 for role=realtor.
+        self.assertEqual(res.status_code, 403)
+        self.assertFalse(
+            RealtorProfile.objects.filter(user=self.other_realtor).exists()
+        )
+
+    def test_realtor_self_patch_only_touches_own_profile(self):
+        self.client.force_authenticate(user=self.realtor)
+        res = self.client.patch(
+            "/api/auth/me/",
+            {"short_bio": "Моя биография."},
+            format="json",
+        )
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(
+            RealtorProfile.objects.get(user=self.realtor).short_bio,
+            "Моя биография.",
+        )
+        # Профиль другого риэлтора не затронут.
+        self.assertFalse(
+            RealtorProfile.objects.filter(user=self.other_realtor).exists()
+        )
 
 
 class CrmRealtorCapabilityFlagsTests(TestCase):
@@ -670,6 +771,47 @@ class EmployeeActivityLogTests(TestCase):
         self.assertEqual(res.status_code, 200)
         self.assertEqual(len(res.data), 1)
         self.assertEqual(res.data[0]["action_type"], EmployeeActivityLog.ActionType.LOGIN)
+
+    def test_list_includes_rows_with_no_user(self):
+        """Регрессия: строка login_failed по НЕСУЩЕСТВУЮЩЕМУ адресу имеет
+        user=NULL, и сериализатор ронял ВЕСЬ список с
+        AttributeError: 'NoneType' object has no attribute 'first_name'.
+        Ни один прежний тест такую строку не создавал — поэтому и не поймал."""
+        EmployeeActivityLog.objects.create(
+            user=None,
+            action_type=EmployeeActivityLog.ActionType.LOGIN_FAILED,
+            attempted_email="ghost@nowhere.invalid",
+            reason=EmployeeActivityLog.FailureReason.BAD_CREDENTIALS,
+        )
+        EmployeeActivityLog.objects.create(
+            user=self.realtor,
+            action_type=EmployeeActivityLog.ActionType.LOGIN,
+        )
+        self.client.force_authenticate(user=self.admin)
+        res = self.client.get("/api/crm/activity-logs/")
+        self.assertEqual(res.status_code, 200, res.data)
+        self.assertEqual(len(res.data), 2)
+
+        orphan = next(r for r in res.data if r["user"] is None)
+        # Обе колонки «Сотрудник» получают введённый адрес, а не падение.
+        self.assertEqual(orphan["user_display_name"], "ghost@nowhere.invalid")
+        self.assertEqual(orphan["user_email"], "ghost@nowhere.invalid")
+        # Ключи присутствуют ВСЕГДА: фронтенд объявляет их обязательными строками.
+        for key in ("user_email", "user_display_name", "action_label"):
+            self.assertIn(key, orphan)
+
+    def test_malformed_user_filter_is_ignored_not_500(self):
+        """Мусор в ?user= игнорируется и отдаёт нефильтрованный список."""
+        EmployeeActivityLog.objects.create(
+            user=self.realtor,
+            action_type=EmployeeActivityLog.ActionType.LOGIN,
+        )
+        self.client.force_authenticate(user=self.admin)
+        for bad in ("", "abc", "-5", "0", "9" * 30, "1.5"):
+            with self.subTest(user=bad):
+                res = self.client.get("/api/crm/activity-logs/", {"user": bad})
+                self.assertEqual(res.status_code, 200, f"{bad!r} -> {res.status_code}")
+                self.assertEqual(len(res.data), 1)
 
 
 class PublicRealtorApiTests(TestCase):

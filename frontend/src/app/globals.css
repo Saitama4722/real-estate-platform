@@ -1,31 +1,1873 @@
 @import "tailwindcss";
 
-/* Base font — system stack, Cyrillic-safe */
-body {
-  font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto,
-    "Helvetica Neue", Arial, sans-serif;
-  font-size: 1rem;
-  line-height: 1.6;
-  color: #1a1a1a;
-  background-color: #ffffff;
-  -webkit-font-smoothing: antialiased;
+/* ============================================================================
+   CENTREAL DESIGN TOKENS  (Tailwind v4 — theme lives in CSS, not a JS config)
+   Source of truth: design-audit/design-system/tokens/*.css + readme.md
+   ----------------------------------------------------------------------------
+   TWO KINDS OF TOKEN LIVE HERE:
+
+   1. REBASED STOCK SCALES (blue/sky/gray/slate/red/green/emerald/amber/yellow).
+      Overriding Tailwind's own palette variables means the ~800 existing
+      hardcoded utilities across the app (`bg-blue-600`, `border-gray-200`, …)
+      pick up the design values with ZERO call-site edits, and the public site's
+      gray system and the cabinet's slate system converge onto one warm neutral
+      ramp (audit item 4: "two neutral+accent color systems").
+
+   2. SEMANTIC TOKENS (brand/surface/fg/border/accent/danger/…) for new work.
+      Prefer these in any component you touch; the rebased scales exist to carry
+      the untouched files.
+
+   ⚠ Naming note: Tailwind derives the utility name from the token name, so
+   `--color-fg-muted` → `text-fg-muted`. The design system calls these
+   --text-primary/secondary/muted; they are the same values, renamed to avoid
+   the stutter of `text-text-primary`.
+
+   ⚠ RADIUS IS DELIBERATELY NOT REBASED. The design's ladder (4/8/12/16) is
+   exactly Tailwind's default ladder shifted one step down in name:
+       design radius-xs  4px = rounded-sm
+       design radius-sm  8px = rounded-lg   ← buttons, inputs, badges
+       design radius-md 12px = rounded-xl   ← cards
+       design radius-lg 16px = rounded-2xl  ← panels, hero search
+   Remapping --radius-md would silently resize every `rounded-md` in the CRM.
+   Use the right-hand column instead.
+   ========================================================================== */
+
+@theme {
+  /* ---- Brand blue -------------------------------------------------------- */
+  --color-blue-50: #f0f5ff;
+  --color-blue-100: #dfeafe;
+  --color-blue-200: #bdd5fc;
+  --color-blue-300: #8fb6f6;
+  --color-blue-400: #5b8fec;
+  --color-blue-500: #2f73e6;
+  --color-blue-600: #1a5fe0; /* primary */
+  --color-blue-700: #124bc0; /* hover */
+  --color-blue-800: #0e3c9b; /* active */
+  --color-blue-900: #12306e;
+  --color-blue-950: #0f1e38; /* navy: hero, footer */
+
+  /* `sky-*` was the cabinet's link colour — folded into the one brand blue so
+     the CRM stops being a third accent system. */
+  --color-sky-50: #f0f5ff;
+  --color-sky-100: #dfeafe;
+  --color-sky-200: #bdd5fc;
+  --color-sky-300: #8fb6f6;
+  --color-sky-400: #5b8fec;
+  --color-sky-500: #2f73e6;
+  --color-sky-600: #1a5fe0;
+  --color-sky-700: #124bc0;
+  --color-sky-800: #0e3c9b;
+  --color-sky-900: #12306e;
+  --color-sky-950: #0f1e38;
+
+  /* ---- Warm neutrals ----------------------------------------------------- */
+  /* 700/800/950 are interpolated: the design system specifies 0–600 and 900. */
+  --color-gray-50: #f6f5f1;
+  --color-gray-100: #eeece6;
+  --color-gray-200: #e4e2dc;
+  --color-gray-300: #d3d0c8;
+  --color-gray-400: #a9adb6;
+  --color-gray-500: #6a7180;
+  --color-gray-600: #4e545f;
+  --color-gray-700: #3c414a;
+  --color-gray-800: #2b2f36;
+  --color-gray-900: #1c1f26;
+  --color-gray-950: #14161b;
+
+  /* slate === gray: one neutral ramp for public site AND cabinet. */
+  --color-slate-50: #f6f5f1;
+  --color-slate-100: #eeece6;
+  --color-slate-200: #e4e2dc;
+  --color-slate-300: #d3d0c8;
+  --color-slate-400: #a9adb6;
+  --color-slate-500: #6a7180;
+  --color-slate-600: #4e545f;
+  --color-slate-700: #3c414a;
+  --color-slate-800: #2b2f36;
+  --color-slate-900: #1c1f26;
+  --color-slate-950: #14161b;
+
+  /* ---- red-* === CARMINE (errors / destructive), NOT the accent red ------- */
+  /* Load-bearing decision #2: the attention red (#DE2B37) must never become a
+     button. Every existing `red-*` in the app is an error panel or a destructive
+     control, so pointing the whole scale at the deep carmine puts them all on
+     the correct colour — and leaves the attention red reachable ONLY through the
+     explicit `accent` tokens below. The rule is now structural, not just
+     documented. Anchors: carmine-600 #A1272F, carmine-700 #86212A, tint #F7EAEA. */
+  --color-red-50: #f7eaea;
+  --color-red-100: #efd6d8;
+  --color-red-200: #e0b4b8;
+  --color-red-300: #cc8b92;
+  --color-red-400: #b75a64;
+  --color-red-500: #b02f38;
+  --color-red-600: #a1272f;
+  --color-red-700: #86212a;
+  --color-red-800: #6c1b22;
+  --color-red-900: #58161c;
+  --color-red-950: #3d0f13;
+
+  /* ---- Success ----------------------------------------------------------- */
+  --color-green-50: #eaf6ef;
+  --color-green-100: #d3ebdd;
+  --color-green-200: #a8d7bc;
+  --color-green-300: #74be97;
+  --color-green-400: #3f9e72;
+  --color-green-500: #248a5b;
+  --color-green-600: #1b7a4e;
+  --color-green-700: #166241;
+  --color-green-800: #124e34;
+  --color-green-900: #0e3d29;
+  --color-green-950: #082419;
+
+  --color-emerald-50: #eaf6ef;
+  --color-emerald-100: #d3ebdd;
+  --color-emerald-200: #a8d7bc;
+  --color-emerald-300: #74be97;
+  --color-emerald-400: #3f9e72;
+  --color-emerald-500: #248a5b;
+  --color-emerald-600: #1b7a4e;
+  --color-emerald-700: #166241;
+  --color-emerald-800: #124e34;
+  --color-emerald-900: #0e3d29;
+  --color-emerald-950: #082419;
+
+  /* ---- Warning ----------------------------------------------------------- */
+  --color-amber-50: #fbf1e4;
+  --color-amber-100: #f6e2c6;
+  --color-amber-200: #efc98f;
+  --color-amber-300: #e3a954;
+  --color-amber-400: #d18b2a;
+  --color-amber-500: #bc6e12;
+  --color-amber-600: #ad5706;
+  --color-amber-700: #8c4507;
+  --color-amber-800: #70370a;
+  --color-amber-900: #5c2e0b;
+  --color-amber-950: #331705;
+
+  --color-yellow-50: #fbf1e4;
+  --color-yellow-100: #f6e2c6;
+  --color-yellow-200: #efc98f;
+  --color-yellow-300: #e3a954;
+  --color-yellow-400: #d18b2a;
+  --color-yellow-500: #bc6e12;
+  --color-yellow-600: #ad5706;
+  --color-yellow-700: #8c4507;
+  --color-yellow-800: #70370a;
+  --color-yellow-900: #5c2e0b;
+  --color-yellow-950: #331705;
+
+  /* ======================= SEMANTIC TOKENS ================================ */
+  --color-brand: #1a5fe0;
+  --color-brand-hover: #124bc0;
+  --color-brand-active: #0e3c9b;
+  --color-brand-tint: #f0f5ff;
+  --color-brand-tint-2: #dfeafe;
+
+  /* Attention only — «Цена снижена», active heart, hot map markers.
+     NEVER a button background. */
+  --color-accent: #de2b37;
+  --color-accent-hover: #c21f2c;
+  --color-accent-tint: #fdeeef;
+
+  --color-danger: #a1272f;
+  --color-danger-hover: #86212a;
+  --color-danger-tint: #f7eaea;
+  --color-success: #1b7a4e;
+  --color-success-tint: #eaf6ef;
+  --color-warning: #ad5706;
+  --color-warning-tint: #fbf1e4;
+
+  --color-surface: #f6f5f1; /* page background (warm) */
+  --color-surface-raised: #ffffff; /* cards, panels */
+  --color-surface-inset: #eeece6; /* wells, skeleton base */
+  --color-surface-dark: #0f1e38; /* hero, footer */
+
+  --color-border: #e4e2dc;
+  --color-border-strong: #d3d0c8;
+
+  --color-fg: #1c1f26; /* design --text-primary */
+  --color-fg-secondary: #4e545f; /* design --text-secondary */
+  --color-fg-muted: #6a7180; /* design --text-muted */
+  --color-fg-inverse: #ffffff;
+
+  /* ---- Typography -------------------------------------------------------- */
+  /* --font-golos is injected by next/font in app/layout.tsx. */
+  --font-sans:
+    var(--font-golos), "Golos Text", "Segoe UI", system-ui, -apple-system,
+    sans-serif;
+
+  /*
+   * Article BODY serif only (mockup stack). Source Serif 4 / PT Serif are the
+   * documented fallbacks — named, not shipped. Headings, chrome and cards stay
+   * --font-sans everywhere.
+   *
+   * ⚠ Deliberately NO var(--font-literata) here: @theme variables substitute
+   * their var() references at :root, where the PAGE-scoped next/font variable
+   * (app/articles/fonts.ts, detail page only) does not exist — the whole token
+   * would compute to guaranteed-invalid and the utility would silently do
+   * nothing [measured: body rendered pure Golos]. The self-hosted file joins
+   * the stack via .ctr-article-serif-scope below, on the element where
+   * --font-literata IS defined. (--font-sans dodges this only because
+   * --font-golos lives on <html> itself.)
+   */
+  --font-article-serif: "Literata", "Source Serif 4", "PT Serif", Georgia, serif;
+
+  --text-display: 44px;
+  --text-display--line-height: 52px;
+  --text-display--font-weight: 700;
+  --text-display--letter-spacing: -0.015em;
+
+  --text-h1: 36px;
+  --text-h1--line-height: 44px;
+  --text-h1--font-weight: 700;
+  --text-h1--letter-spacing: -0.01em;
+
+  --text-h2: 28px;
+  --text-h2--line-height: 36px;
+  --text-h2--font-weight: 700;
+  --text-h2--letter-spacing: -0.008em;
+
+  --text-h3: 20px;
+  --text-h3--line-height: 28px;
+  --text-h3--font-weight: 600;
+  --text-h3--letter-spacing: -0.004em;
+
+  --text-body-lg: 18px;
+  --text-body-lg--line-height: 28px;
+  --text-body: 16px;
+  --text-body--line-height: 24px;
+  --text-small: 14px;
+  --text-small--line-height: 20px;
+  --text-caption: 12px;
+  --text-caption--line-height: 16px;
+  --text-caption--font-weight: 500;
+  --text-caption--letter-spacing: 0.01em;
+
+  /* Prices: always 700 + tabular numerals (see .tabular-price below). */
+  --text-price: 20px;
+  --text-price--line-height: 26px;
+  --text-price--font-weight: 700;
+  --text-price-lg: 24px;
+  --text-price-lg--line-height: 30px;
+  --text-price-lg--font-weight: 700;
+
+  /* ---- Elevation --------------------------------------------------------- */
+  --shadow-xs: 0 1px 2px rgba(15, 30, 56, 0.06);
+  --shadow-sm:
+    0 1px 3px rgba(15, 30, 56, 0.08), 0 1px 2px rgba(15, 30, 56, 0.04);
+  --shadow-md:
+    0 4px 12px rgba(15, 30, 56, 0.1), 0 2px 4px rgba(15, 30, 56, 0.05);
+  --shadow-lg:
+    0 12px 32px rgba(15, 30, 56, 0.16), 0 4px 8px rgba(15, 30, 56, 0.06);
+  /* Catalog filter panel at rest — the mockup's soft two-layer float
+     (0 1px 2px + 0 8px 24px @ 4%), alphas moved onto the system's navy base.
+     Softer and wider than --shadow-sm; a dropdown's popup still uses -lg. */
+  --shadow-panel:
+    0 1px 2px rgba(15, 30, 56, 0.04), 0 8px 24px rgba(15, 30, 56, 0.04);
+
+  /* Articles mockup hover shadows — single-layer, softer than --shadow-lg
+     (cards have NO resting shadow in that design; the lift supplies depth).
+     Alphas on the system navy base, same normalization as --shadow-panel. */
+  --shadow-article-card-hover: 0 12px 32px rgba(15, 30, 56, 0.08);
+  --shadow-article-featured-hover: 0 20px 48px rgba(15, 30, 56, 0.25);
+
+  /* ---- Motion: ease-out family only. No bounce, no overshoot. ------------ */
+  --ease-out: cubic-bezier(0.2, 0, 0, 1);
+  --ease-out-soft: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in: cubic-bezier(0.4, 0, 1, 1);
+
+  /* ---- Realtor profile page (/realtors/[crmId]) --------------------------- */
+  /*
+   * The mockup was designed standalone and ships its own blue (#2563EB) and red
+   * (#E23A2E). Those are NOT added here: they would be a second accent system
+   * on one page, which is exactly what load-bearing decision #2 consolidated.
+   * The page uses `brand` / `accent` throughout, and only the values below —
+   * which have no equivalent token — are new.
+   *
+   * The navy ramp is anchored on the existing --color-blue-950 (#0f1e38) rather
+   * than the mockup's #0F172A, so the hero, the CTA band and the footer are all
+   * the same navy. The two later stops carry the gradient's lift and are new.
+   */
+  --color-realtor-navy: #0f1e38;
+  --color-realtor-navy-mid: #10224b;
+  --color-realtor-navy-lift: #16306b;
+  --color-realtor-navy-lift-strong: #1b3877;
+
+  /*
+   * Deep elevation. The design system's ladder tops out at --shadow-lg
+   * (0 12px 32px), which is tuned for a card sitting on the page. The portrait,
+   * the contact aside and the CTA band are lifted far further off the surface
+   * than anything else on the site, so they get their own stacks here rather
+   * than raising the shared ladder for every card in the catalogue.
+   * All alphas are on the navy base (15,30,56) the rest of the system uses.
+   */
+  --shadow-realtor-stat:
+    0 1px 2px rgba(15, 30, 56, 0.05), 0 14px 30px -22px rgba(15, 30, 56, 0.4);
+  --shadow-realtor-stat-hover:
+    0 2px 4px rgba(15, 30, 56, 0.06), 0 26px 46px -24px rgba(15, 30, 56, 0.55);
+  --shadow-realtor-aside:
+    0 1px 2px rgba(15, 30, 56, 0.06), 0 12px 24px -18px rgba(15, 30, 56, 0.35),
+    0 42px 64px -40px rgba(15, 30, 56, 0.45);
+  --shadow-realtor-portrait:
+    0 2px 6px rgba(15, 30, 56, 0.4), 0 18px 40px -14px rgba(15, 30, 56, 0.65),
+    0 52px 90px -30px rgba(15, 30, 56, 0.8);
+  --shadow-realtor-band:
+    0 2px 4px rgba(15, 30, 56, 0.2), 0 30px 60px -30px rgba(15, 30, 56, 0.7),
+    0 80px 120px -60px rgba(15, 30, 56, 0.6);
+  --shadow-realtor-panel: 0 18px 40px -26px rgba(15, 30, 56, 0.7);
+  --shadow-realtor-panel-hover: 0 30px 60px -28px rgba(15, 30, 56, 0.8);
+  --shadow-realtor-float: 0 12px 30px -14px rgba(15, 30, 56, 0.65);
+  /* Brand-tinted glow under the two primary CTAs. */
+  --shadow-realtor-cta: 0 10px 26px -10px rgba(26, 95, 224, 0.9);
+  --shadow-realtor-cta-hover:
+    0 18px 42px -8px rgba(26, 95, 224, 1), 0 0 0 6px rgba(26, 95, 224, 0.2);
+
+  /* ---- Layout ------------------------------------------------------------ */
+  --container-page: 1200px;
 }
 
-/* Base typography */
-h1 {
-  font-size: 1.875rem;
-  font-weight: 700;
-  line-height: 1.2;
+/* ----------------------------------------------------------------------------
+   Non-utility custom properties: consumed by hand-written CSS (hero field,
+   reveal, skeletons) rather than by Tailwind utilities, so they stay OUT of
+   @theme to avoid generating dozens of unused classes.
+   -------------------------------------------------------------------------- */
+:root {
+  --dur-instant: 100ms; /* press */
+  --dur-fast: 150ms; /* icons, links, chips */
+  --dur-base: 200ms; /* button hover, field focus */
+  --dur-slow: 250ms; /* card lift, compact header */
+  --dur-reveal: 360ms; /* section entrance — hard ceiling */
+  --dur-gallery: 300ms;
+  --stagger-step: 60ms;
+
+  --focus-ring: 0 0 0 3px rgba(26, 95, 224, 0.25);
+  --focus-ring-danger: 0 0 0 3px rgba(161, 39, 47, 0.22);
+
+  --skeleton-base: #eeece6;
+  --skeleton-shine: #f6f5f1;
+
+  /* Resting fill of a form control: a hair off white so an untouched field reads
+     as an affordance against the white modal, then lifts to pure white on
+     hover/focus. Kept here rather than in @theme because nothing needs a
+     `bg-*` utility for it — only .ctr-control below consumes it. */
+  --field-bg: #fbfaf8;
+
+  --header-h: 64px;
+  --header-h-compact: 52px;
 }
 
-h2 {
-  font-size: 1.5rem;
+@layer base {
+  body {
+    font-family: var(--font-sans);
+    font-size: var(--text-body);
+    line-height: var(--text-body--line-height);
+    color: var(--color-fg);
+    /* Warm page background + white surfaces: the design builds depth from
+       shadows, not borders (load-bearing decision #6). */
+    background-color: var(--color-surface);
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  /* Heading scale. Mobile values match the 390px reference kit; the desktop
+     values are the design's h1/h2 tokens. */
+  h1 {
+    font-size: 30px;
+    line-height: 38px;
+    font-weight: 700;
+    letter-spacing: -0.012em;
+  }
+  h2 {
+    font-size: 24px;
+    line-height: 30px;
+    font-weight: 700;
+    letter-spacing: -0.008em;
+  }
+  h3 {
+    font-size: var(--text-h3);
+    line-height: var(--text-h3--line-height);
+    font-weight: 600;
+    letter-spacing: var(--text-h3--letter-spacing);
+  }
+
+  @media (min-width: 768px) {
+    h1 {
+      font-size: var(--text-h1);
+      line-height: var(--text-h1--line-height);
+      letter-spacing: var(--text-h1--letter-spacing);
+    }
+    h2 {
+      font-size: var(--text-h2);
+      line-height: var(--text-h2--line-height);
+      letter-spacing: var(--text-h2--letter-spacing);
+    }
+  }
+
+  ::selection {
+    background: var(--color-brand-tint-2);
+  }
+}
+
+@layer components {
+  /**
+   * Page section rhythm — the design's `.sec` rule.
+   *
+   * Padding is TOP-ONLY (76px desktop / 44px mobile). That is deliberate: with
+   * top-only padding the gap between any two sections is exactly one step, so
+   * the rhythm cannot drift. The previous `py-10 md:py-12` put padding on BOTH
+   * edges, which doubled at every boundary (96px desktop / 80px mobile) and
+   * also added stray space above the first section and below the last.
+   *
+   * The space below the LAST section is the footer's `margin-top` (84/48px),
+   * matching the kit's `.foot` rule — so these two must change together.
+   *
+   * In @layer components so a one-off section can still override with a
+   * Tailwind padding utility (unlayered CSS would beat @layer utilities).
+   */
+  .ctr-sec {
+    padding: 44px 0 0;
+  }
+  @media (min-width: 768px) {
+    .ctr-sec {
+      padding-top: 76px;
+    }
+  }
+
+  /*
+   * Serif scope for the article detail page. This class sits on the SAME
+   * element as next/font's literata.variable class, so var(--font-literata)
+   * resolves to the self-hosted face here — unlike at :root (see the
+   * --font-article-serif note in @theme). Every font-article-serif utility
+   * inside this subtree therefore gets real Literata; outside it (e.g. the
+   * decorative ghost letters on the index cards) the token's plain local
+   * stack applies.
+   */
+  .ctr-article-serif-scope {
+    --font-article-serif:
+      var(--font-literata), "Literata", "Source Serif 4", "PT Serif", Georgia,
+      serif;
+  }
+
+  /*
+   * Article drop cap — ::first-letter, NOT a duplicated aria-hidden span (the
+   * mockup's approach): the pseudo-element keeps the word intact for screen
+   * readers and copy/paste. Applied by ArticleBodyRenderer to the first
+   * paragraph only.
+   */
+  .ctr-article-dropcap::first-letter {
+    float: left;
+    padding: 6px 12px 0 0;
+    font-size: 64px;
+    line-height: 0.82;
+    font-weight: 600;
+    color: var(--color-brand);
+  }
+
+  /* Section header row: heading left, optional "more" link right. */
+  .ctr-sech {
+    display: flex;
+    align-items: flex-end;
+    justify-content: space-between;
+    gap: 12px;
+    margin-bottom: 18px;
+  }
+  @media (min-width: 768px) {
+    .ctr-sech {
+      gap: 16px;
+      margin-bottom: 28px;
+    }
+  }
+
+  /* Prices are always 700 + tabular numerals so digits align down a column. */
+  .tabular-price {
+    font-variant-numeric: tabular-nums;
+  }
+
+  /* Focus ring token as a utility-ish helper for hand-rolled controls. */
+  .focus-ring-brand:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring);
+  }
+  .focus-ring-danger:focus-visible {
+    outline: none;
+    box-shadow: var(--focus-ring-danger);
+  }
+
+  /* Loading shimmer for skeleton blocks (catalog result placeholders). Under
+     reduced motion the global block cancels the animation, leaving the static
+     --skeleton-base wash — the skeleton stays visible, it just doesn't move. */
+  .ctr-skel {
+    background: linear-gradient(
+      90deg,
+      var(--skeleton-base) 25%,
+      var(--skeleton-shine) 37%,
+      var(--skeleton-base) 63%
+    );
+    background-size: 300% 100%;
+    animation: ctr-shimmer 1.4s ease infinite;
+  }
+}
+
+/* ============================================================================
+   MOTION
+   Budget (load-bearing decision #7): ≤250ms for a state change, ≤360ms for an
+   entrance, ease-out only. Raising the ceiling means re-timing the whole catalog.
+   ========================================================================== */
+@keyframes ctr-reveal {
+  from {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  to {
+    opacity: 1;
+    transform: none;
+  }
+}
+@keyframes ctr-fade-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+@keyframes ctr-pop {
+  0% {
+    transform: scale(1);
+  }
+  45% {
+    transform: scale(1.28);
+  }
+  100% {
+    transform: scale(1);
+  }
+}
+@keyframes ctr-shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+/* Mobile filter sheet slide-in. Ends at the element's base position, so the
+   global reduced-motion animation cancel simply shows the sheet in place —
+   nothing depends on the keyframe to become visible (end-state rule). */
+@keyframes ctr-sheet-up {
+  from {
+    transform: translateY(100%);
+  }
+  to {
+    transform: translateY(0);
+  }
+}
+
+/* Hero icon-field drift (Stage 3 consumes these). */
+@keyframes ctr-drift-a {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(14px, -20px, 0);
+  }
+}
+@keyframes ctr-drift-b {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-16px, -12px, 0);
+  }
+}
+@keyframes ctr-drift-c {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(10px, 16px, 0);
+  }
+}
+@keyframes ctr-drift-d {
+  from {
+    transform: translate3d(0, 0, 0);
+  }
+  to {
+    transform: translate3d(-11px, 18px, 0);
+  }
+}
+
+/* ============================================================================
+   HERO — navy gradient + drifting icon field
+   Ported from design-audit/design-system/components/components.css (.ctr-hero).
+   The mask, the multi-layer background and the drift animations cannot be
+   expressed as Tailwind utilities, so they live here; per-icon position, size
+   and animation-delay stay inline in HeroSection.tsx (as in the reference).
+
+   ⚠ TWO DELIBERATE DEVIATIONS FROM THE REFERENCE — do not "restore" them:
+
+   1. NO `overflow: hidden` ON `.ctr-hero`. The reference puts it on the section.
+      Doing that here re-breaks the SearchBar's District dropdown: it is
+      absolutely positioned and extends past the hero's bottom edge, so a
+      section-level clip hides the last districts (this is the documented
+      Геленджик «СНТ Сосновое» bug). The clip lives on `.ctr-hero__field`
+      instead — the purely decorative, pointer-events-none layer that actually
+      needs it, which is also what keeps the wide right-hand icons from
+      widening the document. Same fix pattern as the old gradient wrapper.
+   2. NO `isolation: isolate` on `.ctr-hero`. It would make the section a
+      stacking context and trap that same dropdown's z-index inside the hero.
+      Layering is done with plain z-index on the children instead (field 0,
+      content 1), which needs no isolation.
+   ========================================================================== */
+.ctr-hero {
+  position: relative;
+  background:
+    radial-gradient(
+      1200px 620px at 78% -18%,
+      rgba(47, 115, 230, 0.42),
+      transparent 62%
+    ),
+    radial-gradient(
+      900px 520px at 6% 108%,
+      rgba(18, 48, 110, 0.75),
+      transparent 60%
+    ),
+    linear-gradient(168deg, #16305c 0%, var(--color-blue-950) 52%, #0a1428 100%);
+}
+
+/* Mask does two jobs at once (mask-composite: intersect): a radial cut-out keeps
+   icons out of the headline zone on the left, and a linear fade empties the
+   bottom edge where the pulled-up search panel lands. */
+.ctr-hero__field {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  pointer-events: none;
+  color: #fff;
+  -webkit-mask-image:
+    radial-gradient(
+      130% 108% at 4% 46%,
+      transparent 0%,
+      transparent 40%,
+      #000 78%
+    ),
+    linear-gradient(to bottom, #000 0%, #000 52%, transparent 92%);
+  mask-image:
+    radial-gradient(
+      130% 108% at 4% 46%,
+      transparent 0%,
+      transparent 40%,
+      #000 78%
+    ),
+    linear-gradient(to bottom, #000 0%, #000 52%, transparent 92%);
+  -webkit-mask-composite: source-in;
+  mask-composite: intersect;
+}
+
+.ctr-hero__layer {
+  position: absolute;
+  inset: 0;
+  will-change: transform;
+}
+
+.ctr-hero__icon {
+  position: absolute;
+  display: block;
+  animation-iteration-count: infinite;
+  animation-direction: alternate;
+  /* Symmetric ease: the drift reverses forever, so it must not read as
+     ease-out in one direction and ease-in in the other. */
+  animation-timing-function: cubic-bezier(0.45, 0, 0.55, 1);
+}
+
+.ctr-hero__field .ctr-hero__icon svg {
+  display: block;
+  width: 100%;
+  height: 100%;
+  /* Thinner than the 2px icon standard on purpose — these are large background
+     silhouettes at 5–12% opacity, not UI glyphs. */
+  stroke-width: 1.5;
+}
+
+/* Depth: further back = larger, dimmer, softer. Nearer = smaller and crisper. */
+.ctr-hero__icon--back {
+  opacity: 0.05;
+  filter: blur(0.6px);
+  animation-name: ctr-drift-a;
+  animation-duration: 38s;
+}
+.ctr-hero__icon--mid {
+  opacity: 0.08;
+  animation-name: ctr-drift-b;
+  animation-duration: 30s;
+}
+.ctr-hero__icon--front {
+  opacity: 0.12;
+  animation-name: ctr-drift-c;
+  animation-duration: 24s;
+}
+/* `.alt` staggers neighbours onto a different path/duration so the field never
+   reads as one synchronised block. */
+.ctr-hero__icon--mid.alt {
+  animation-name: ctr-drift-d;
+  animation-duration: 34s;
+}
+.ctr-hero__icon--front.alt {
+  animation-name: ctr-drift-a;
+  animation-duration: 27s;
+}
+
+/* ============================================================================
+   REALTOR PROFILE PAGE — /realtors/[crmId]
+   Ported from docs/design/"Realtor Profile.html" (a Claude Design export; the
+   page markup lives JSON-escaped in its __bundler/template block).
+
+   WHY THIS IS HAND-WRITTEN CSS AND NOT TAILWIND UTILITIES. Same reason as
+   `.ctr-hero` above: these are multi-layer decorative backgrounds (three
+   stacked radial gradients, seven drifting shapes) whose Tailwind arbitrary
+   values would be unreadable one-liners. Colour and elevation still come from
+   @theme tokens — nothing here invents a value, and the JSX carries no hex.
+
+   MOTION SPLIT (deliberate, agreed before implementing):
+     • ENTRANCE reveals are NOT redefined here. The page reuses `.ctr-sec` +
+       RevealController, so it fades in at the system's --dur-reveal (360ms)
+       like every other page, and inherits the 2500ms failsafe, the print rule
+       and the visible-by-default base state for free.
+     • AMBIENT motion — the 15–26s shape drift, the 12s glow, the cursor
+       parallax and the portrait tilt — keeps the mockup's long timings and its
+       cubic-bezier(.22,1,.36,1). The design system has no budget for ambient
+       decoration, and clamping these to 250ms would delete the effect.
+
+   REDUCED MOTION is handled entirely by the global block at the end of this
+   file (`animation: none !important`), so every keyframe below is cancelled
+   there. Per the end-state rule, nothing here depends on a keyframe to become
+   visible: each drift starts AND ends at translate3d(0,0,0), and the glow
+   carries its resting opacity in the base rule rather than in the keyframe.
+   The parallax/tilt custom properties default to 0 and the client component
+   never attaches its listener under reduce, so both resolve to no transform.
+   ========================================================================== */
+
+/* Distinct names from `ctr-drift-*` above — those belong to the homepage hero
+   icon field and have different amplitudes. */
+@keyframes ctr-rp-drift-a {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(24px, -30px, 0) rotate(6deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+@keyframes ctr-rp-drift-b {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+  50% {
+    transform: translate3d(-34px, 22px, 0) rotate(-8deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(0deg);
+  }
+}
+@keyframes ctr-rp-drift-c {
+  0% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+  50% {
+    transform: translate3d(18px, 26px, 0) scale(1.06);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) scale(1);
+  }
+}
+@keyframes ctr-rp-drift-d {
+  0% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+  50% {
+    transform: translate3d(-20px, -18px, 0) rotate(4deg);
+  }
+  100% {
+    transform: translate3d(0, 0, 0) rotate(-4deg);
+  }
+}
+/*
+ * Auth brand-panel drift. Distinct names from `ctr-rp-drift-*` and
+ * `ctr-drift-*`: same 0→peak→0 contract, different amplitudes tuned to a
+ * 792px panel that sits beside a form someone is typing into — deliberately
+ * calmer and slower than the realtor hero.
+ */
+@keyframes ctr-auth-drift-a {
+  0% { transform: translate3d(0, 0, 0) rotate(0deg); }
+  50% { transform: translate3d(26px, -34px, 0) rotate(3deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(0deg); }
+}
+@keyframes ctr-auth-drift-b {
+  0% { transform: translate3d(0, 0, 0) rotate(-8deg); }
+  50% { transform: translate3d(-30px, 22px, 0) rotate(-3deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(-8deg); }
+}
+@keyframes ctr-auth-drift-c {
+  0% { transform: translate3d(0, 0, 0); }
+  50% { transform: translate3d(14px, 26px, 0); }
+  100% { transform: translate3d(0, 0, 0); }
+}
+@keyframes ctr-auth-drift-d {
+  0% { transform: translate3d(0, 0, 0) rotate(6deg); }
+  50% { transform: translate3d(-16px, -20px, 0) rotate(1deg); }
+  100% { transform: translate3d(0, 0, 0) rotate(6deg); }
+}
+@keyframes ctr-auth-glow {
+  0% { opacity: 0.55; transform: scale(1); }
+  50% { opacity: 0.8; transform: scale(1.08); }
+  100% { opacity: 0.55; transform: scale(1); }
+}
+
+@keyframes ctr-rp-glow {
+  0% {
+    opacity: 0.45;
+  }
+  50% {
+    opacity: 0.8;
+  }
+  100% {
+    opacity: 0.45;
+  }
+}
+
+/* ---- Hero ---------------------------------------------------------------- */
+.ctr-rp-hero {
+  background: linear-gradient(
+    165deg,
+    var(--color-realtor-navy) 0%,
+    var(--color-realtor-navy-mid) 46%,
+    var(--color-realtor-navy-lift) 100%
+  );
+  /*
+   * ⚠ NO `overflow: hidden` HERE, and no `isolation: isolate`. The mockup puts
+   * both on the section; this project has been bitten by that before (the
+   * homepage hero clipped SearchBar's district dropdown — see the
+   * ancestor-overflow checklist in CLAUDE.md). The clip lives on
+   * `.ctr-rp-hero__shapes` below, which contains ONLY decoration, and the
+   * stats strip is free to overlap the hero's bottom edge.
+   */
+}
+
+/* Three stacked radial washes: two brand, one accent. */
+.ctr-rp-hero__wash {
+  background:
+    radial-gradient(
+      1100px 520px at 22% -8%,
+      rgba(26, 95, 224, 0.55),
+      transparent 70%
+    ),
+    radial-gradient(
+      760px 460px at 92% 108%,
+      rgba(26, 95, 224, 0.32),
+      transparent 72%
+    ),
+    radial-gradient(
+      420px 320px at 78% 12%,
+      rgba(222, 43, 55, 0.16),
+      transparent 70%
+    );
+}
+
+/* Darkens the gradient directly behind the H1 so white text clears WCAG AA
+   over the brightest part of the wash. */
+.ctr-rp-hero__scrim {
+  background: radial-gradient(
+    closest-side at 34% 50%,
+    rgba(6, 11, 26, 0.62),
+    rgba(6, 11, 26, 0.28) 58%,
+    transparent 82%
+  );
+}
+
+.ctr-rp-hero__shapes {
+  overflow: hidden;
+}
+
+/* ---- Drifting shapes ----------------------------------------------------- */
+/*
+ * Parallax is applied through the INDIVIDUAL `translate` property while the
+ * drift keyframes animate `transform`. The two compose instead of fighting:
+ * `translate` is applied before `transform` in the CSS transform pipeline, so
+ * the cursor offset rides on top of the drift without either clobbering the
+ * other. (The mockup animated `marginLeft`/`marginTop` for the same reason;
+ * `translate` is the same trick without touching layout.)
+ *
+ * --ctr-rp-px / --ctr-rp-py are unitless -0.5..0.5 written by
+ * RealtorHeroMotion; --ctr-rp-d is the per-shape depth set inline. All three
+ * default to a resting value so the shapes are correct with no JS at all.
+ */
+.ctr-rp-shape {
+  position: absolute;
+  pointer-events: none;
+  translate: calc(var(--ctr-rp-px, 0) * var(--ctr-rp-d, 20) * -1px)
+    calc(var(--ctr-rp-py, 0) * var(--ctr-rp-d, 20) * -0.6px);
+  transition: translate 1.6s cubic-bezier(0.22, 1, 0.36, 1);
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-iteration-count: infinite;
+}
+
+.ctr-rp-shape--a {
+  left: 6%;
+  top: 16%;
+  width: 300px;
+  height: 300px;
+  border-radius: 34px;
+  border: 1px solid rgba(189, 213, 252, 0.16);
+  background: linear-gradient(
+    140deg,
+    rgba(255, 255, 255, 0.05),
+    rgba(255, 255, 255, 0)
+  );
+  animation-name: ctr-rp-drift-a;
+  animation-duration: 19s;
+}
+.ctr-rp-shape--b {
+  right: 30%;
+  top: 8%;
+  width: 190px;
+  height: 190px;
+  border-radius: 26px;
+  border: 1px solid rgba(189, 213, 252, 0.2);
+  animation-name: ctr-rp-drift-b;
+  animation-duration: 15s;
+}
+.ctr-rp-shape--c {
+  left: 40%;
+  bottom: -8%;
+  width: 420px;
+  height: 260px;
+  border-radius: 40px;
+  background: linear-gradient(
+    160deg,
+    rgba(26, 95, 224, 0.22),
+    rgba(26, 95, 224, 0)
+  );
+  animation-name: ctr-rp-drift-c;
+  animation-duration: 22s;
+}
+.ctr-rp-shape--d {
+  left: 13%;
+  bottom: 12%;
+  width: 118px;
+  height: 118px;
+  opacity: 0.3;
+  color: var(--color-blue-200);
+  animation-name: ctr-rp-drift-d;
+  animation-duration: 17s;
+}
+.ctr-rp-shape--e {
+  right: 8%;
+  top: 54%;
+  width: 84px;
+  height: 84px;
+  opacity: 0.28;
+  color: var(--color-blue-200);
+  animation-name: ctr-rp-drift-a;
+  animation-duration: 21s;
+}
+.ctr-rp-shape--f {
+  left: 52%;
+  top: 14%;
+  width: 62px;
+  height: 62px;
+  opacity: 0.24;
+  color: var(--color-accent);
+  animation-name: ctr-rp-drift-b;
+  animation-duration: 24s;
+}
+.ctr-rp-shape--g {
+  right: 4%;
+  top: 6%;
+  width: 260px;
+  height: 340px;
+  border-radius: 32px;
+  border: 1px solid rgba(255, 255, 255, 0.06);
+  background: linear-gradient(
+    200deg,
+    rgba(255, 255, 255, 0.04),
+    rgba(255, 255, 255, 0) 60%
+  );
+  animation-name: ctr-rp-drift-d;
+  animation-duration: 26s;
+}
+
+/* The four largest shapes are desktop-only. Below 900px the parallax is off
+   anyway (see RealtorHeroMotion), so they would be static clutter behind the
+   H1 — and they are the expensive ones to paint. Same bespoke-modifier
+   approach as `.ctr-hero__icon--wide`, and for the same reason: these rules are
+   unlayered, so a Tailwind `hidden` utility would lose to them. */
+.ctr-rp-shape--wide {
+  display: none;
+}
+@media (min-width: 900px) {
+  .ctr-rp-shape--wide {
+    display: block;
+  }
+}
+
+/* ---- Portrait ------------------------------------------------------------ */
+.ctr-rp-portrait-glow {
+  background: radial-gradient(
+    closest-side,
+    rgba(26, 95, 224, 0.55),
+    transparent 72%
+  );
+  filter: blur(28px);
+  /* Resting opacity lives HERE, not only in the keyframe: reduced motion
+     cancels the animation outright, and a glow that started at 0 would then
+     never appear. */
+  opacity: 0.55;
+  animation: ctr-rp-glow 12s ease-in-out infinite;
+}
+
+/* 1.5px gradient hairline around the portrait. */
+.ctr-rp-portrait-ring {
+  background: linear-gradient(
+    150deg,
+    var(--color-blue-400) 0%,
+    rgba(255, 255, 255, 0.25) 42%,
+    var(--color-accent) 100%
+  );
+}
+
+.ctr-rp-portrait-inner {
+  background: linear-gradient(
+    165deg,
+    var(--color-gray-100) 0%,
+    var(--color-gray-300) 52%,
+    var(--color-gray-400) 100%
+  );
+}
+
+.ctr-rp-portrait-sheen {
+  box-shadow:
+    inset 0 1px 0 rgba(255, 255, 255, 0.35),
+    inset 0 -80px 90px -60px rgba(15, 30, 56, 0.55);
+}
+
+/* Cursor tilt. --ctr-rp-tx / --ctr-rp-ty are unitless -0.5..0.5 and default to
+   0, so with no JS the card sits flat. */
+.ctr-rp-tilt {
+  transform: rotateY(calc(var(--ctr-rp-tx, 0) * 8deg))
+    rotateX(calc(var(--ctr-rp-ty, 0) * -8deg));
+  transform-style: preserve-3d;
+  transition: transform 1.2s cubic-bezier(0.22, 1, 0.36, 1);
+  will-change: transform;
+}
+
+/* ---- Dark bands (CTA + "весь каталог" panel) ----------------------------- */
+.ctr-rp-band {
+  background: linear-gradient(
+    160deg,
+    var(--color-realtor-navy) 0%,
+    var(--color-realtor-navy-mid) 55%,
+    var(--color-realtor-navy-lift-strong) 100%
+  );
+}
+.ctr-rp-band__wash {
+  background:
+    radial-gradient(
+      700px 340px at 78% -20%,
+      rgba(26, 95, 224, 0.55),
+      transparent 70%
+    ),
+    radial-gradient(
+      420px 280px at 4% 120%,
+      rgba(222, 43, 55, 0.2),
+      transparent 72%
+    );
+}
+
+.ctr-rp-panel {
+  background: linear-gradient(
+    150deg,
+    var(--color-realtor-navy),
+    var(--color-realtor-navy-lift)
+  );
+}
+.ctr-rp-panel__wash {
+  background:
+    radial-gradient(
+      420px 260px at 88% 8%,
+      rgba(26, 95, 224, 0.5),
+      transparent 70%
+    ),
+    radial-gradient(
+      260px 200px at 8% 96%,
+      rgba(222, 43, 55, 0.22),
+      transparent 72%
+    );
+}
+
+/* Slow rotating outline inside the CTA band. */
+.ctr-rp-band__ring {
+  border: 1px solid rgba(189, 213, 252, 0.16);
+  animation: ctr-rp-drift-a 22s cubic-bezier(0.22, 1, 0.36, 1) infinite;
+}
+
+/* ---- Bio block list ------------------------------------------------------ */
+/* 2px grid gaps show the wrapper colour through as hairline rules, so the rows
+   need no borders of their own. */
+.ctr-rp-bio {
+  background: var(--color-border);
+}
+
+/* ============================================================================
+   COMPACT HEADER — 64px → 52px past 24px of scroll, with a blurred translucent
+   background. `is-compact` is toggled by RevealController (rAF-throttled).
+
+   ⚠ These rules are deliberately UNLAYERED. The header carries Tailwind
+   `bg-surface-raised` / `border-border` utilities, and anything inside
+   `@layer components` would LOSE to `@layer utilities` — the compact background
+   simply would not apply. Unlayered CSS outranks every layer, which is what
+   makes the state change stick. (Under reduced motion the global block collapses
+   the transition duration, so the swap is instant but still happens — colour and
+   shadow are meaning, not decoration.)
+   ========================================================================== */
+.ctr-header {
+  transition:
+    box-shadow var(--dur-slow) var(--ease-out),
+    background-color var(--dur-slow) var(--ease-out),
+    border-color var(--dur-slow) var(--ease-out);
+}
+.ctr-header__row {
+  transition: height var(--dur-slow) var(--ease-out);
+}
+.ctr-header.is-compact {
+  background-color: rgba(255, 255, 255, 0.92);
+  border-bottom-color: transparent;
+  box-shadow: var(--shadow-md);
+  backdrop-filter: saturate(1.4) blur(8px);
+}
+.ctr-header.is-compact .ctr-header__row {
+  height: var(--header-h-compact);
+}
+
+/* ----------------------------------------------------------------------------
+   HEADER FIT BAND — 1024–1099px.
+
+   The desktop nav switches on at lg (1024px), but the full row (logo 99px +
+   nav 701px + account controls 199px + gaps) needs 1047px, so every page
+   overflowed horizontally in the 23px band 1024–1046 `[measured]`:
+   `document.scrollWidth` was 1047 at a 1024 viewport on /catalog, /articles,
+   the homepage and the realtor page alike. This band compresses the row's
+   DISCRETIONARY spacing only — no font, padding-within-controls or visibility
+   change — freeing 26px: nav item gap 4→2px (5 gaps, 10px), the CTA's leading
+   margin 8→0px, and the nav↔account gap 16→8px. Above 1100px nothing here
+   applies, so the header is pixel-identical from 1100 up (the requirement was
+   ~1408). Below 1024 the nav is display:none and the band cannot match it.
+
+   ⚠ UNLAYERED ON PURPOSE, like the compact-header rules above — but for the
+   CASCADE, not just layering: the wrap already carries `gap-2 lg:gap-4`, and a
+   banded Tailwind utility (`lg:max-[1100px]:gap-2`) would sit in the same
+   utilities layer as `lg:gap-4`, leaving the winner to stylesheet order (the
+   `cn()` trap documented in button-classes.ts). Unlayered rules win over any
+   layer, deterministically.
+
+   ⚠ 2026-10-18: the ЦЕНТРЕАЛЪ logo is 106px here (was 99), so with one
+   favourite scrollWidth is 1054 at 1024/1040, not 1047 `[measured]`
+   (see SiteLogo in components/layout/header.tsx).
+   ⚠ If a nav label is added or renamed, the 1047px intrinsic width moves.
+   Re-measure: load /catalog at 1024–1100 and assert
+   `document.documentElement.scrollWidth === innerWidth` (the exact sweep lives
+   in the responsive-audit method in CLAUDE.md).
+   ------------------------------------------------------------------------- */
+@media (min-width: 1024px) and (max-width: 1099.98px) {
+  .ctr-header__nav ul {
+    gap: 2px;
+  }
+  .ctr-header__nav ul > li:last-child {
+    margin-left: 0;
+  }
+  /* The wrap around nav + account controls (logo's sibling). */
+  .ctr-header__row > div {
+    gap: 8px;
+  }
+}
+
+/* ============================================================================
+   FORM CONTROLS — public lead-capture forms
+   (PublicLeadInquiryForm on the homepage / property modal / realtor modal, and
+   SellPropertyForm on /sell). Ported from the "Задать вопрос" design reference.
+
+   ⚠ DELIBERATELY UNLAYERED, same reason as the COMPACT HEADER rules above.
+   These are applied through `className` onto <Input>/<Checkbox>, whose own base
+   styles are Tailwind utilities. A rule in @layer components would LOSE to those
+   utilities; unlayered CSS beats @layer utilities, so the opt-in class wins.
+
+   ⚠ OPT-IN, and that is the point. <Input> and <Checkbox> are shared with the
+   CRM (12 and 2 call sites); nothing here applies until a form asks for it, so
+   restyling these forms cannot silently restyle the cabinet.
+
+   Every value is an existing design token. The reference's own hexes were not
+   copied where a token already says the same thing (its #1A5FE0 is --color-brand,
+   #F6F5F1 is --color-surface, #6B7280 is --color-fg-muted, and so on).
+   ========================================================================== */
+.ctr-field {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.ctr-label {
+  display: flex;
+  align-items: center;
+  gap: 4px;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.3;
+  color: var(--color-fg-secondary);
+}
+.ctr-label__req {
+  color: var(--color-danger);
 }
 
-h3 {
-  font-size: 1.25rem;
+/* The field surface itself: input, textarea and select share it. */
+.ctr-control {
+  width: 100%;
+  height: 48px;
+  padding: 0 14px;
+  font-size: 15px;
+  color: var(--color-fg);
+  background: var(--field-bg);
+  border: none;
+  border-radius: 12px;
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1px rgba(22, 24, 29, 0.08),
+    0 1px 2px rgba(20, 22, 28, 0.04);
+  transition:
+    box-shadow var(--dur-base) var(--ease-out),
+    background-color var(--dur-base) var(--ease-out);
+}
+.ctr-control::placeholder {
+  color: var(--color-gray-400);
+}
+.ctr-control:hover:not(:disabled) {
+  background: var(--color-surface-raised);
+  box-shadow:
+    inset 0 0 0 1px rgba(22, 24, 29, 0.16),
+    0 1px 2px rgba(20, 22, 28, 0.05);
+}
+.ctr-control:focus {
+  background: var(--color-surface-raised);
+  /* Reuses the shared --focus-ring rather than the reference's own 4px/.14 ring,
+     so a focused lead field matches every other focus ring on the site. */
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-brand),
+    var(--focus-ring);
+}
+.ctr-control:disabled {
+  cursor: not-allowed;
+  background: var(--color-surface-inset);
+  opacity: 0.6;
+}
+/* Invalid is signalled by the carmine ring; colour is never the only channel —
+   the inline error text under the field carries the same message. */
+.ctr-control[aria-invalid="true"] {
+  box-shadow: inset 0 0 0 1.5px var(--color-danger);
+}
+.ctr-control[aria-invalid="true"]:focus {
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-danger),
+    var(--focus-ring-danger);
+}
+
+/* Native <select> with the platform arrow replaced by our own chevron, so a
+   select reads as the same control as an input rather than an OS widget.
+   `padding-right` reserves the chevron's lane. */
+.ctr-control--select {
+  appearance: none;
+  -webkit-appearance: none;
+  padding-right: 42px;
+  cursor: pointer;
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%236a7180' stroke-width='1.9' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m6 9 6 6 6-6'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: right 14px center;
+  background-size: 18px 18px;
+}
+.ctr-control--select:disabled {
+  cursor: not-allowed;
+}
+
+/* Roomier well for a panel that groups several fields rather than one. */
+.ctr-well--lg {
+  gap: 16px;
+  padding: 20px;
+  border-radius: 16px;
+}
+
+/* Multi-line variant. The extra bottom padding is the gutter the character
+   counter sits in, so a long message never runs under it. */
+.ctr-control--area {
+  height: auto;
+  min-height: 92px;
+  padding: 13px 14px 30px;
+  line-height: 1.5;
+  resize: none;
+}
+
+/* --- Field with an icon parked inside it -----------------------------------
+   ⚠ A Tailwind `pl-*` utility CANNOT do this. `.ctr-control` is UNLAYERED and
+   sets `padding: 0 14px`; utilities live in Tailwind's `utilities` layer, which
+   loses to unlayered CSS. That is why the map-pin overlapped the first
+   character despite `pl-9` being on the input — the declared padding was still
+   14px. Same reason `.ctr-control--area` exists rather than a `p-*` utility.
+
+   The padding is DERIVED, not a magic number:
+       icon inset + icon size + the field's own text gutter
+   and the component positions/sizes the icon from the SAME two variables, so
+   the two can never drift apart. Because this is real padding (not a margin or
+   a transform), the text stays clear of the icon even when a long address
+   scrolls horizontally inside the field: an input clips its text to the content
+   box, which starts after the padding. */
+:root {
+  --field-gutter: 14px;      /* == .ctr-control's own horizontal padding */
+  --field-icon-inset: 12px;  /* distance from the field edge to the icon */
+  --field-icon-size: 16px;   /* the lucide icon box (size-4) */
+}
+
+.ctr-control--icon-left {
+  padding-left: calc(
+    var(--field-icon-inset) + var(--field-icon-size) + var(--field-gutter)
+  );
+}
+
+.ctr-control--icon-right {
+  padding-right: calc(
+    var(--field-icon-inset) + var(--field-icon-size) + var(--field-gutter)
+  );
+}
+
+/* Character counter parked inside the textarea's bottom-right gutter. */
+.ctr-counter {
+  position: absolute;
+  right: 12px;
+  bottom: 9px;
+  font-size: 12px;
+  font-variant-numeric: tabular-nums;
+  color: var(--color-gray-400);
+  pointer-events: none;
+}
+
+/* Tinted well grouping a sub-task inside a white form — the bot check. */
+.ctr-well {
+  display: flex;
+  flex-direction: column;
+  gap: 10px;
+  padding: 16px;
+  border-radius: 14px;
+  background: var(--color-surface);
+}
+/* Inside the well the page-coloured resting fill would vanish, so controls
+   there invert to white. */
+.ctr-well .ctr-control {
+  height: 46px;
+  border-radius: 11px;
+  background: var(--color-surface-raised);
+}
+
+/* Text button for a secondary action next to a field ("Другой пример"). */
+.ctr-textbtn {
+  align-self: flex-start;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 0;
+  border: none;
+  background: transparent;
+  font-size: 13px;
+  font-weight: 500;
+  color: var(--color-brand);
+  cursor: pointer;
+  transition: color var(--dur-fast) var(--ease-out);
+}
+.ctr-textbtn:hover:not(:disabled) {
+  color: var(--color-brand-hover);
+}
+.ctr-textbtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+/* 20px checkbox with a painted tick, replacing the native control. */
+.ctr-check {
+  appearance: none;
+  -webkit-appearance: none;
+  flex: none;
+  width: 20px;
+  height: 20px;
+  /* 1px nudge so the box sits on the first line's baseline, not above it. Set
+     here rather than as an `mt-*` utility at the call site, because this rule is
+     unlayered and its `margin` would override the utility. */
+  margin: 1px 0 0;
+  border: none;
+  border-radius: 6px;
+  background-color: var(--field-bg);
+  box-shadow: inset 0 0 0 1.5px rgba(22, 24, 29, 0.16);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.ctr-check:checked {
+  background-color: var(--color-brand);
+  background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24' fill='none' stroke='%23fff' stroke-width='3' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='M20 6 9 17l-5-5'/%3E%3C/svg%3E");
+  background-repeat: no-repeat;
+  background-position: center;
+  background-size: 13px 13px;
+  box-shadow: 0 1px 3px rgba(26, 95, 224, 0.35);
+}
+.ctr-check:focus-visible {
+  outline: none;
+  box-shadow:
+    inset 0 0 0 1.5px var(--color-brand),
+    var(--focus-ring);
+}
+.ctr-check:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+/* ============================================================================
+   AUTHENTICATION — /account/login, /crm/login and any future auth screen
+   Ported from docs/design/"Centreal Auth - standalone.html" (§01–§05).
+
+   ⚠ DELIBERATELY UNLAYERED and OPT-IN, exactly like the form kit above. These
+   classes are applied through `className`, and a rule in @layer components
+   would lose to the Tailwind utilities on the same element.
+
+   ⚠ WHY A SECOND CONTROL LADDER. The form kit above is 48px tall / 12px radius;
+   these controls are 52px / 10px because the mockup specifies that ladder for a
+   full-page, single-focus form. Keeping them as separate classes means the
+   cabinet's shared <Input> cannot be disturbed by an auth-only change, and vice
+   versa. Do not "unify" them without re-measuring both designs.
+
+   Every colour resolves to an existing token: the mockup's #2563EB is
+   --color-brand, its #0F172A navy is the realtor navy ramp. No second blue.
+   ========================================================================== */
+
+/* ---- The split-screen shell ---------------------------------------------- */
+
+.ctr-auth-panel {
+  background: linear-gradient(
+    150deg,
+    var(--color-realtor-navy-mid) 0%,
+    var(--color-realtor-navy) 42%,
+    #0a1225 100%
+  );
+}
+
+/* Two slow radial glows. Resting opacity lives in the BASE rule, not only in
+   the keyframe: reduced motion cancels the animation outright, and a blob that
+   started at 0 would then never appear (the .ctr-rp-portrait-glow lesson). */
+.ctr-auth-glow {
+  position: absolute;
+  border-radius: 50%;
+  pointer-events: none;
+  opacity: 0.55;
+  animation: ctr-auth-glow 20s ease-in-out infinite;
+}
+.ctr-auth-glow--brand {
+  width: 760px;
+  height: 760px;
+  left: -180px;
+  top: -220px;
+  filter: blur(10px);
+  background: radial-gradient(
+    circle,
+    rgba(26, 95, 224, 0.42) 0%,
+    rgba(26, 95, 224, 0.1) 46%,
+    rgba(26, 95, 224, 0) 70%
+  );
+}
+.ctr-auth-glow--accent {
+  width: 520px;
+  height: 520px;
+  right: -140px;
+  bottom: -160px;
+  filter: blur(14px);
+  animation-duration: 26s;
+  animation-delay: 3s;
+  background: radial-gradient(
+    circle,
+    rgba(222, 43, 55, 0.2) 0%,
+    rgba(222, 43, 55, 0) 68%
+  );
+}
+
+/* Line-art shapes. Same contract as .ctr-rp-shape: every drift is a 0→peak→0
+   round trip, so cancelling the animation leaves the shape exactly at rest. */
+.ctr-auth-shape {
+  position: absolute;
+  pointer-events: none;
+  animation-timing-function: cubic-bezier(0.22, 1, 0.36, 1);
+  animation-iteration-count: infinite;
+}
+.ctr-auth-shape--house {
+  left: 78px;
+  top: 196px;
+  opacity: 0.07;
+  animation-name: ctr-auth-drift-a;
+  animation-duration: 22s;
+}
+.ctr-auth-shape--squares {
+  right: -40px;
+  top: 120px;
+  opacity: 0.06;
+  animation-name: ctr-auth-drift-b;
+  animation-duration: 26s;
+}
+.ctr-auth-shape--window {
+  left: 520px;
+  top: 560px;
+  opacity: 0.09;
+  animation-name: ctr-auth-drift-c;
+  animation-duration: 18s;
+}
+.ctr-auth-shape--pin-lg {
+  left: 392px;
+  top: 150px;
+  opacity: 0.5;
+  animation-name: ctr-auth-drift-d;
+  animation-duration: 15s;
+}
+.ctr-auth-shape--pin-sm {
+  left: 640px;
+  top: 420px;
+  opacity: 0.28;
+  animation-name: ctr-auth-drift-d;
+  animation-duration: 21s;
+  animation-delay: 2s;
+}
+.ctr-auth-shape--rect {
+  left: -40px;
+  bottom: 120px;
+  opacity: 0.05;
+  animation-name: ctr-auth-drift-c;
+  animation-duration: 24s;
+  animation-delay: 4s;
+}
+
+/*
+ * ≤1024 the split collapses to a header band (mockup §05). The drift shapes,
+ * the grain and the accent glow are DROPPED rather than scaled — a 96px band
+ * cannot host them legibly, and killing them also removes all ambient motion
+ * from the viewport most likely to be a phone.
+ *
+ * Unlayered on purpose so `display:none` here beats any utility on the element.
+ */
+@media (max-width: 1024px) {
+  .ctr-auth-shape,
+  .ctr-auth-grain,
+  .ctr-auth-glow--accent {
+    display: none;
+  }
+  .ctr-auth-glow--brand {
+    width: 420px;
+    height: 420px;
+    left: -80px;
+    top: -200px;
+    filter: none;
+    opacity: 1;
+    animation: none;
+    background: radial-gradient(
+      circle,
+      rgba(26, 95, 224, 0.4) 0%,
+      rgba(26, 95, 224, 0) 70%
+    );
+  }
+  .ctr-auth-panel {
+    background: linear-gradient(
+      120deg,
+      var(--color-realtor-navy-mid) 0%,
+      var(--color-realtor-navy) 55%,
+      #0a1225 100%
+    );
+  }
+}
+
+/* ---- Controls ------------------------------------------------------------- */
+
+.ctr-auth-label {
+  display: block;
+  font-size: 13px;
   font-weight: 600;
-  line-height: 1.4;
+  line-height: 1;
+  color: var(--color-gray-700);
+}
+
+.ctr-auth-control {
+  width: 100%;
+  height: 52px;
+  padding: 0 15px;
+  border: 1px solid var(--color-border);
+  border-radius: 10px;
+  background: var(--color-surface-raised);
+  font-size: 15px;
+  font-weight: 500;
+  line-height: 1;
+  color: var(--color-fg);
+  outline: none;
+  transition:
+    border-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+/* Room for the 44px visibility toggle. */
+.ctr-auth-control--password {
+  padding-right: 56px;
+}
+.ctr-auth-control::placeholder {
+  font-weight: 400;
+  color: var(--color-fg-muted);
+}
+.ctr-auth-control:hover:not(:disabled) {
+  border-color: var(--color-border-strong);
+}
+.ctr-auth-control:focus {
+  border-color: var(--color-brand);
+  box-shadow: 0 0 0 4px rgba(26, 95, 224, 0.18);
+}
+.ctr-auth-control:disabled {
+  background: var(--color-surface-inset);
+  border-color: var(--color-border);
+  color: var(--color-gray-400);
+  cursor: not-allowed;
+}
+/* Colour is never the only channel — the message under the field says the same. */
+.ctr-auth-control[aria-invalid="true"] {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 4px rgba(222, 43, 55, 0.13);
+}
+.ctr-auth-control[aria-invalid="true"]:focus {
+  border-color: var(--color-accent);
+  box-shadow: 0 0 0 4px rgba(222, 43, 55, 0.2);
+}
+
+/*
+ * ⚠ CHROME AUTOFILL. Chrome paints its own blue wash on an autofilled field
+ * with a UA style that ordinary `background` cannot beat. The only reliable
+ * defeat is to cover the field with a huge INSET box-shadow and to set the
+ * glyph colour through -webkit-text-fill-color (Chrome overrides `color` too).
+ * The 9999s background-color transition stops the wash from ever animating in.
+ * Verified in a real Chromium profile with a saved credential, not assumed.
+ */
+.ctr-auth-control:-webkit-autofill,
+.ctr-auth-control:-webkit-autofill:hover,
+.ctr-auth-control:-webkit-autofill:focus {
+  -webkit-text-fill-color: var(--color-fg);
+  -webkit-box-shadow: 0 0 0 1000px var(--color-surface-raised) inset;
+  box-shadow: 0 0 0 1000px var(--color-surface-raised) inset;
+  caret-color: var(--color-fg);
+  border: 1px solid var(--color-border);
+  font-size: 15px;
+  font-weight: 500;
+  transition: background-color 9999s ease-out 0s;
+}
+/* The focus ring has to be STACKED onto the inset wash, or setting one drops
+   the other and the blue returns. */
+.ctr-auth-control:-webkit-autofill:focus {
+  border-color: var(--color-brand);
+  box-shadow:
+    0 0 0 1000px var(--color-surface-raised) inset,
+    0 0 0 4px rgba(26, 95, 224, 0.18);
+}
+
+/* 44px hit area parked inside the 52px field. */
+.ctr-auth-toggle {
+  position: absolute;
+  right: 4px;
+  top: 4px;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 44px;
+  height: 44px;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--color-fg-muted);
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    color var(--dur-fast) var(--ease-out);
+}
+.ctr-auth-toggle:hover:not(:disabled) {
+  background: var(--color-gray-100);
+  color: var(--color-fg);
+}
+/* Inset outline so the ring cannot overflow the field's rounded corner. */
+.ctr-auth-toggle:focus-visible {
+  outline: 2px solid var(--color-brand);
+  outline-offset: -2px;
+  color: var(--color-fg);
+}
+.ctr-auth-toggle:disabled {
+  cursor: not-allowed;
+  opacity: 0.5;
+}
+
+.ctr-auth-submit {
+  width: 100%;
+  height: 52px;
+  border: 0;
+  border-radius: 10px;
+  background: var(--color-brand);
+  color: var(--color-fg-inverse);
+  font-size: 15px;
+  font-weight: 600;
+  line-height: 1;
+  cursor: pointer;
+  transition:
+    background-color var(--dur-fast) var(--ease-out),
+    box-shadow var(--dur-fast) var(--ease-out);
+}
+.ctr-auth-submit:hover:not(:disabled) {
+  background: var(--color-brand-hover);
+  box-shadow: 0 6px 18px rgba(26, 95, 224, 0.28);
+}
+.ctr-auth-submit:active:not(:disabled) {
+  background: var(--color-brand-active);
+}
+.ctr-auth-submit:focus-visible {
+  outline: none;
+  /* Denser than the field ring (.28 vs .18) — the mockup's own distinction. */
+  box-shadow: 0 0 0 4px rgba(26, 95, 224, 0.28);
+}
+.ctr-auth-submit:disabled {
+  background: var(--color-blue-300);
+  cursor: not-allowed;
+}
+
+/* ============================================================================
+   SCROLL REVEAL — sections fade/rise in once, with a stagger on the first grid.
+
+   ⚠ THE BASE STATE IS VISIBLE. This inverts the design's own
+   `.ctr-reveal{opacity:0}` on purpose, and the inversion is load-bearing:
+
+     • the global reduced-motion block cancels animations outright
+       (`animation: none`), so an element that depends on a keyframe to REACH
+       opacity 1 would stay invisible forever;
+     • the same is true with JS disabled, or if hydration fails.
+
+   So hiding is OPT-IN and requires BOTH conditions to hold:
+     1. `prefers-reduced-motion: no-preference` — the media query below, and
+     2. `.ctr-reveal-on` on <html>, set by RevealController after mount.
+
+   Fail any one of them and every section simply renders in place. Never move
+   `opacity: 0` out of this block into a base rule.
+   ========================================================================== */
+@media (prefers-reduced-motion: no-preference) {
+  .ctr-reveal-on .ctr-sec {
+    opacity: 0;
+    transform: translateY(16px);
+  }
+  .ctr-reveal-on .ctr-sec.is-in {
+    animation: ctr-reveal var(--dur-reveal) var(--ease-out-soft) both;
+  }
+
+  /* Stagger for the first-screen grid only (the design caps this at 4 steps and
+     explicitly wants no per-card delay in the long catalogue). */
+  .ctr-reveal-on .ctr-sec.is-in [data-reveal-stagger] > * {
+    animation: ctr-reveal var(--dur-reveal) var(--ease-out-soft) both;
+  }
+  .ctr-reveal-on .ctr-sec.is-in [data-reveal-stagger] > *:nth-child(2) {
+    animation-delay: var(--stagger-step);
+  }
+  .ctr-reveal-on .ctr-sec.is-in [data-reveal-stagger] > *:nth-child(3) {
+    animation-delay: calc(var(--stagger-step) * 2);
+  }
+  .ctr-reveal-on .ctr-sec.is-in [data-reveal-stagger] > *:nth-child(4) {
+    animation-delay: calc(var(--stagger-step) * 3);
+  }
+}
+
+/* PRINT is the third "never becomes visible" context, alongside reduced motion
+   and no-JS: printing does not scroll, so any section that had not yet been
+   revealed would come out as a blank region on the page. Force the end state.
+   (Found exactly this way — a full-page screenshot with animations paused
+   rendered everything below the first fold empty.) */
+@media print {
+  .ctr-reveal-on .ctr-sec,
+  .ctr-reveal-on .ctr-sec [data-reveal-stagger] > * {
+    opacity: 1 !important;
+    transform: none !important;
+    animation: none !important;
+  }
+}
+
+/* The field is 16 icons on desktop and 7 on mobile; `--wide` marks the 9 that
+   only appear from md up.
+   ⚠ This is a bespoke modifier rather than Tailwind's `hidden md:block` ON
+   PURPOSE. The `.ctr-hero__icon` rules above are UNLAYERED, and unlayered CSS
+   beats anything in `@layer utilities` — so `display: block` there would win
+   over `hidden`, and the mobile field would silently render all 16. Keeping the
+   visibility switch in the same unlayered block keeps it a fair fight. */
+.ctr-hero__icon--wide {
+  display: none;
+}
+@media (min-width: 768px) {
+  .ctr-hero__icon--wide {
+    display: block;
+  }
+}
+
+/* ----------------------------------------------------------------------------
+   Reduced motion: movement is genuinely REMOVED, not merely made instant.
+   Colour, shadow and focus rings all still change, so nothing loses meaning.
+
+   ⚠ WHY THIS IS NOT JUST `transform: none !important` ON EVERYTHING.
+   That blanket rule is tempting and WRONG here, because `transform`/`translate`
+   also do LAYOUT work that has nothing to do with motion:
+     • Leaflet positions its map panes and tiles with `transform: translate3d()`
+       — nuking transforms breaks every map on the site for reduced-motion users.
+     • `SearchBar.tsx` centres a field icon with `-translate-y-1/2`, which in
+       Tailwind v4 compiles to the `translate` property, so `translate: none`
+       would drop it to the top of the field.
+   So movement is cancelled by CATEGORY instead:
+     1. keyframe animations — cancelled outright (they are all decorative here);
+     2. hover/focus transforms — cancelled at the component with `motion-reduce:`
+        (see PropertyCard's lift + photo scale);
+     3. the hero icon field — cancelled explicitly by class below.
+   If you add a new moving thing, cancel it in whichever of those three it is —
+   do NOT reach for a global transform kill.
+   -------------------------------------------------------------------------- */
+@media (prefers-reduced-motion: reduce) {
+  :root {
+    --dur-instant: 1ms;
+    --dur-fast: 1ms;
+    --dur-base: 1ms;
+    --dur-slow: 1ms;
+    --dur-reveal: 1ms;
+    --dur-gallery: 1ms;
+    --stagger-step: 0ms;
+  }
+  *,
+  *::before,
+  *::after {
+    /* `animation: none` rather than `animation-duration: 1ms`. A 1ms run still
+       RUNS, and lands on the keyframe's end state — which for the hero drift
+       meant the icons froze at their fully-drifted offset instead of at rest,
+       and for `ctr-pop` a 1ms scale flash. Cancelling puts every animated
+       element at its own base style, which is the resting position by design. */
+    animation: none !important;
+    transition-duration: 1ms !important;
+    scroll-behavior: auto !important;
+  }
+
+  /* Hero icon field: hold every icon and layer at its base position. Safe to
+     name `transform` here because these elements exist ONLY to drift — they do
+     no layout work, so there is nothing to break. */
+  .ctr-hero__icon,
+  .ctr-hero__layer {
+    animation: none !important;
+    transform: none !important;
+  }
 }
