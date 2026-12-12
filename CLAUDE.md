@@ -222,6 +222,14 @@ template is `deploy/.env.prod.example`. The real `deploy/.env.prod` and
 - **SSH from scripts:** always `-o BatchMode=yes -o ConnectTimeout=10`, ONE attempt, no retry loops. A
   heredoc `ssh … 'bash -s' <<EOF` needs `</dev/null` on every `docker compose exec -T`. ⚠ Do not pipe
   secrets into `bash -s` (script and data share stdin): copy the script to the server first.
+- **⛔ Never run `ssh-keygen` over the default `~/.ssh/id_ed25519` on the owner's PCs.** On
+  2026-11-29 (VPN/ombu setup) it was overwritten; the prod server knew only the old key (fingerprint
+  `iQRyUrFx…`), and on 2026-12-12 deploys failed with `Permission denied (publickey)` until the new
+  `.pub` (`3a93AIDc…`) was added through the FirstVDS VNC console. Make a new named key instead
+  (`-f ~/.ssh/id_ed25519_<purpose>`). `[measured: ssh -v, 2026-12-12]` FirstVDS VNC does not accept
+  paste; `curl https://github.com/Saitama4722.keys >> ~/.ssh/authorized_keys` typed there works (the
+  key must be on the owner's GitHub first). Never press «Send CtrlAltDel» in that console: it
+  rebooted the server (~2 min down, all services came back by themselves).
 - **⛔ NEVER prune or remove Docker VOLUMES on the server.** Database (`centreal_pgdata`), media
   (`centreal_media`) and tiles are volumes. Forbidden: `docker system prune -a`, `docker volume prune`,
   `docker volume rm`, `dc down -v`. Allowed: `docker image prune -f` and `docker builder prune -f
