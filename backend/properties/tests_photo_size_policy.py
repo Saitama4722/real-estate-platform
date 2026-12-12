@@ -94,7 +94,7 @@ class PropertyPhotoSizePolicyTests(TestCase):
 
     def test_constants_and_independence_from_the_count_limit(self):
         self.assertEqual(MAX_PROPERTY_PHOTO_UPLOAD_BYTES, 40 * 1024 * 1024)
-        self.assertEqual(MAX_PHOTOS_PER_PROPERTY, 10)
+        self.assertEqual(MAX_PHOTOS_PER_PROPERTY, 30)
         self.assertEqual((PROPERTY_ORIGINAL_MAX_EDGE, PROPERTY_ORIGINAL_MIN_EDGE), (2560, 1920))
         self.assertEqual(PROPERTY_ORIGINAL_SKIP_BYTES, 1536 * 1024)
 

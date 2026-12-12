@@ -47,8 +47,9 @@ MAX_ORIGINAL_FILE_BYTES = MAX_PROPERTY_PHOTO_UPLOAD_BYTES
 #: property, counting the photos that already exist. The frontend mirrors it in
 #: `frontend/src/lib/crmPropertyPhotos.ts` (MAX_PROPERTY_PHOTOS) — change both.
 #: A module constant, not a setting: it is a product rule, not per-environment.
-#: 50 until 2026-10-26, then lowered to 10 by the owner (stability first).
-MAX_PHOTOS_PER_PROPERTY = 10
+#: 50 until 2026-10-26, then lowered to 10 by the owner (stability first);
+#: raised to 30 on 2026-12-12 at the owner's request.
+MAX_PHOTOS_PER_PROPERTY = 30
 PHOTO_LIMIT_MESSAGE = (
     f"Можно загрузить не более {MAX_PHOTOS_PER_PROPERTY} фотографий для одного объекта"
 )

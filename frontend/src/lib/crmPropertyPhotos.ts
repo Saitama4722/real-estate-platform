@@ -19,7 +19,7 @@ import { MAX_ORIGINAL_PHOTO_BYTES, isHeicLike, photoTooLargeMessage } from "@/li
  * 2560/1920 px, 40 MiB cap). Changing one must never touch the other.
  */
 
-export const MAX_PROPERTY_PHOTOS = 10;
+export const MAX_PROPERTY_PHOTOS = 30; // 10 until 2026-12-12
 
 /**
  * Parallel uploads. 2, not more: production runs 3 SYNC gunicorn workers

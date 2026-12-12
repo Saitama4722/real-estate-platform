@@ -115,17 +115,17 @@ never touches the size policy, and the other way round.
 - Existing stored photos are NOT reprocessed; derivatives (1920 / 1024 / 400) are built
   from the stored original exactly as before.
 
-### ⭐ Property photos: 10 per property, server-enforced (2026-10-25)
+### ⭐ Property photos: 30 per property (10 until 2026-12-12), server-enforced (2026-10-25)
 
-- **The limit lives in ONE constant per side:** `MAX_PHOTOS_PER_PROPERTY = 10` in
+- **The limit lives in ONE constant per side:** `MAX_PHOTOS_PER_PROPERTY = 30` in
   `backend/properties/property_photo_images.py` (with `PHOTO_LIMIT_MESSAGE` /
-  `PHOTO_LIMIT_CODE = "photo_limit"`) and `MAX_PROPERTY_PHOTOS = 10` in
+  `PHOTO_LIMIT_CODE = "photo_limit"`) and `MAX_PROPERTY_PHOTOS = 30` in
   `frontend/src/lib/crmPropertyPhotos.ts`. Change both together. The public
   sale-request form keeps its own limit of 10.
 - `POST /api/crm/properties/<id>/photos/` (one file per request) counts the
   property's existing photos inside `transaction.atomic()` under
   `select_for_update()` on the Property row, and answers 400 `{"detail": "Можно
-  загрузить не более 10 фотографий для одного объекта", "code": "photo_limit"}`.
+  загрузить не более 30 фотографий для одного объекта", "code": "photo_limit"}`.
   The same lock makes `sort_order = max+1` exact. `[inferred]` The race itself
   is NOT testable locally: SQLite ignores `select_for_update`, so the 24 tests in
   `properties/tests_photos.py` prove the counting, not the concurrency.

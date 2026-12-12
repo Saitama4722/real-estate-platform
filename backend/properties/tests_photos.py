@@ -146,12 +146,12 @@ class PropertyPhotoUploadTests(TestCase):
         PropertyPhoto.objects.filter(property=self.prop, sort_order=1).update(sort_order=9)
         self.assertEqual(self._post(self.owner).data["sort_order"], 10)
 
-    # --- the photo limit (10) ---------------------------------------------
+    # --- the photo limit (30) ---------------------------------------------
 
-    def test_limit_constant_is_ten(self):
-        self.assertEqual(MAX_PHOTOS_PER_PROPERTY, 10)
+    def test_limit_constant_is_thirty(self):
+        self.assertEqual(MAX_PHOTOS_PER_PROPERTY, 30)
         self.assertEqual(
-            PHOTO_LIMIT_MESSAGE, "Можно загрузить не более 10 фотографий для одного объекта"
+            PHOTO_LIMIT_MESSAGE, "Можно загрузить не более 30 фотографий для одного объекта"
         )
 
     def test_exactly_the_limit_is_allowed_and_the_next_is_rejected(self):
@@ -170,7 +170,7 @@ class PropertyPhotoUploadTests(TestCase):
         self._fill(MAX_PHOTOS_PER_PROPERTY)
         r = self._post(self.owner)
         self.assertEqual(r.status_code, 400)
-        self.assertEqual(r.data["detail"], "Можно загрузить не более 10 фотографий для одного объекта")
+        self.assertEqual(r.data["detail"], "Можно загрузить не более 30 фотографий для одного объекта")
         self.assertEqual(
             PropertyPhoto.objects.filter(property=self.prop).count(), MAX_PHOTOS_PER_PROPERTY
         )
